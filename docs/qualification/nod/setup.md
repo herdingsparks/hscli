@@ -32,3 +32,9 @@ The gateway returned HTTP 400 `prompt_too_long` for a 143,841-token prompt. Nod 
 The release covers client interoperability. Full physical context, sustained maximum-output generation, concurrent long-context capacity, resource reclamation under stress and the unreleased cache-compat build remain separate. Per-request prefix-cache savings were not measured.
 
 Release verification used each generated launcher against the deployed API in a disposable workspace. Pi 0.73.1 returned ALDER, OpenCode 1.2.27 returned COBALT, and Aider 0.86.2 returned EMBER with 90 input and two output tokens. Aider's noninteractive run disabled its first-run release-notes prompt. These short exchanges verify configuration loading, authentication, model selection and inference.
+
+### Version 0.1.9 launcher verification
+
+Stock Nod 0.1.0 launched from a fresh hscli profile and a fresh PostgreSQL database using the qualified policy above. Both foreground turns used 18 tools and reserved 32,768 output tokens. The first turn used 18,008 prompt tokens and 25 output tokens. After a server restart with the same profile, the second turn recalled the test code in the original thread and used 18,698 prompt tokens and 160 output tokens. Both streams reported final usage and finished with `stop`.
+
+Two background stream captures were incomplete. Their final usage and finish reasons are unknown. Neither affected the verified foreground conversation or established a functional failure. The run reused the pinned Nod checkout’s installed dependencies. [Sanitized observations](m1a-restart-wire.jsonl)
