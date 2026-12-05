@@ -8,12 +8,50 @@ nothing but the API: `https://$HSCLI_API_HOST/v1`.
 built in: hscli's only host grant is `"$HSCLI_API_HOST"`, so Hull refuses
 every other host, and refuses all of them when it's unset.
 
+**Using Nod?** Follow the [Nod quick start](#install-and-configure-stock-nod). Once configured, run `hs-nod` to start the stock Nod server with your hscli login.
+
 The repositories:
 
 - **herding-sparks** provisions the nodes and runs the gateway on them;
 - **hsctl** is the operator's control application;
 - **hscli** (this one) is the client, for third parties and for the
   operator.
+
+## Install and configure stock Nod
+
+Use hscli 0.1.8 or later with the qualified Nod 0.1.0 source revision below. Install Node.js 24.21.0, Corepack with pnpm 10.34.5, and PostgreSQL. First [install hscli and log in](#getting-started) with the API host and key you were issued. Run the following in Bash or Zsh.
+
+**1. Install Nod once.**
+
+```sh
+git clone https://github.com/n8n-io/nod.git
+cd nod
+git checkout --detach 7539e1834292a3eed78fd952db2e0104aadc30f2
+corepack pnpm install --frozen-lockfile
+corepack pnpm exec vite build
+export HSCLI_NOD_DIR="$PWD"
+```
+
+**2. Set up a private Nod profile once.** For the first launch, create an empty PostgreSQL database owned by the Nod database user. Export its connection string as `DATABASE_URL`. Choose a fresh private data directory. Generate the following secrets once for this profile, save them in your secret manager, and restore the same values on later launches. In particular, Nod needs the original vault key to reopen stored credentials.
+
+```sh
+umask 077
+export NOD_DATA_ROOT="$HOME/.local/share/nod-sparks"
+mkdir -p "$NOD_DATA_ROOT"
+export NOD_HOST=127.0.0.1 NODE_ENV=production
+export NOD_AUTH_TOKEN="$(openssl rand -hex 32)"
+export NOD_VAULT_KEY="$(openssl rand -base64 32)"
+: "${DATABASE_URL:?export your Nod PostgreSQL connection string}"
+```
+
+**3. Start Nod with your hscli login.** In a new terminal, restore the profile variables above, including `DATABASE_URL`, and set `HSCLI_NOD_DIR` to the same checkout.
+
+```sh
+eval "$(hscli shell-init)"
+hs-nod
+```
+
+Keep `HSCLI_NOD_DIR` set to the absolute path of this trusted checkout. On every launch, `hs-nod` writes a complete configuration snapshot under `configs/nod/` in hscli’s state directory. It selects the first model visible to the authenticated key and passes the compatible provider, API URL and key to the Nod process. The generated file contains a reference to the key file. Keep shell tracing off when starting Nod. See the [qualified policy and live results](docs/qualification/nod/setup.md) for streaming, approval and context-recovery behavior.
 
 ## Getting started
 
@@ -84,7 +122,7 @@ after the `export`:
 eval "$(hscli shell-init)"
 ```
 
-It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For the pinned Nod installation and capability contract see [Native Nod setup and qualified r56 policy](https://github.com/herdingsparks/hscli/blob/v0.1.8/integrations/nod/setup.md).
+It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For Nod, follow [Install and configure stock Nod](#install-and-configure-stock-nod).
 
 **6. Work.** Install the harness you want once:
 [Pi](https://github.com/badlogic/pi-mono) with
@@ -237,6 +275,8 @@ hscli --version
 The [releases](https://github.com/herdingsparks/hscli/releases) page says
 what changed.
 
+After upgrading from a version that generated fixed configuration paths, reopen the shell or run `eval "$(hscli shell-init)"` once before launching a harness. The new launchers resolve the host and state directory on every invocation. Use `hscli config <harness> --print-dir` to obtain the complete snapshot for a manual launch. The `current` file under `configs/<harness>/` contains the last published directory name. Snapshots can be reused by running clients; remove obsolete directories only after those clients exit.
+
 From 0.1.6 the generated harness files live in `configs/<harness>/` in the
 state directory. Files an earlier hscli wrote at its top
 (`pi-herding-sparks.js`, `opencode.json`, `aider-models.json`,
@@ -297,12 +337,17 @@ hscli builds there.
 | `hscli shell-init` | prints the shell functions `hs-pi`, `hs-opencode`, `hs-aider`, `hs-nod` |
 
 Each function regenerates its harness's files and starts it pointed at
-them: Pi with `-e <state>/configs/pi/pi-herding-sparks.js` (a Pi extension that
-registers the provider), OpenCode with `OPENCODE_CONFIG`, Aider with
+them: Pi with `-e <snapshot>/pi-herding-sparks.js` (a Pi extension that
+registers the provider), OpenCode with the snapshot’s `provider.sh` sourced and `OPENCODE_CONFIG` set, Aider with
 `--model-metadata-file` and `--model-settings-file` (the API requires
 `max_tokens`, which Aider doesn't send unless told). Your own harness
 configuration is never touched, and no generated file holds the key: each
 reads it from the key file. Configuration uses the model listing and the key’s current limits. Stock Nod performs its own discovery and chooses its own request budgets.
+
+After upgrading from 0.1.8, reload the shell functions with `eval "$(hscli shell-init)"`.
+Legacy launchers using `--quiet` stop before opening fixed-path configuration.
+Scripts can use `hscli config HARNESS --print-dir` to obtain the current snapshot.
+If the stored key changes between discovery and launch, rerun the launcher to refresh the snapshot.
 
 The state directory is `~/.local/state/hscli` (`$XDG_STATE_HOME/hscli` when
 set; `$HULL_STATE_DIR` overrides). Hull makes it 0700.

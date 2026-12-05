@@ -10,6 +10,7 @@ let dir: string | null = null;
 export function init(env: Env): void {
     const abs = (v: string | undefined): v is string => typeof v === "string" && v.startsWith("/");
     const trim = (v: string) => v.replace(/\/+$/, "");
+    dir = null;
     if (abs(env.HULL_STATE_DIR)) dir = trim(env.HULL_STATE_DIR);
     else if (abs(env.XDG_STATE_HOME)) dir = `${trim(env.XDG_STATE_HOME)}/hscli`;
     else if (abs(env.HOME)) dir = `${trim(env.HOME)}/.local/state/hscli`;
@@ -18,7 +19,10 @@ export function init(env: Env): void {
 export function stateDir(): string | null { return dir; }
 
 // The real path of "@state/<rel>".
-export function real(rel: string): string { return `${dir}/${rel}`; }
+export function real(rel: string): string {
+    if (dir === null) throw new Error("cannot resolve the hscli state directory");
+    return `${dir}/${rel}`;
+}
 
 // One single-quoted shell word.
 export function shq(s: string): string { return `'${String(s).replace(/'/g, `'\\''`)}'`; }

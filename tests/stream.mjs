@@ -63,7 +63,8 @@ try {
     await mkdir(join(root, 'commands'));
     await mkdir(join(root, 'lib'));
     await copyFile(new URL('../commands/try.ts', import.meta.url), join(root, 'commands/try.ts'));
-    await copyFile(new URL('../lib/types.ts', import.meta.url), join(root, 'lib/types.ts'));
+    for (const name of ['types', 'wire', 'display', 'capabilities'])
+        await copyFile(new URL(`../lib/${name}.ts`, import.meta.url), join(root, `lib/${name}.ts`));
     await writeFile(join(root, 'lib/api.ts'), `
 import {httpClient} from 'hull:http-client';
 export class HscliError extends Error {readonly rc=1;}

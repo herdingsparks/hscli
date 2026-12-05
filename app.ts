@@ -7,6 +7,7 @@
 // ~/.local/state/hscli, or $HULL_STATE_DIR) holds the key (mode 600) and the
 // generated harness files, under configs/<harness>/.
 import { app } from "hull:app";
+import { display } from "./lib/display.ts";
 import * as paths from "./lib/paths.ts";
 import * as api from "./lib/api.ts";
 import * as key from "./commands/key.ts";
@@ -15,10 +16,13 @@ import { tryIt } from "./commands/try.ts";
 import type { CommandFn } from "./lib/types.ts";
 
 const GENERATED = (Object.keys(config.FILES) as config.Harness[])
-    .flatMap((h) => config.FILES[h].map((f) => `@state/${config.statePath(h, f)}`));
+    .flatMap((h) => [
+        `@state/${config.statePath(h, "current")}`,
+        ...config.FILES[h].map(f => `@state/${config.statePath(h, "*/" + f)}`),
+    ]);
 
 app.manifest({
-    modules: ["hull/http-client@1", "hull/sse-client@1", "hull/fs@1", "hull/encoding@1"],
+    modules: ["hull/http-client@1", "hull/sse-client@1", "hull/fs@1", "hull/encoding@1", "hull/crypto@1"],
     env: ["HSCLI_API_HOST", "HULL_STATE_DIR", "XDG_STATE_HOME", "HOME"],
     hosts: ["$HSCLI_API_HOST"],
     state: { name: "hscli" },
@@ -41,7 +45,7 @@ const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
 function usage(out: Hull.MainOutput): void {
     out.write("usage: hscli <command> [args]\n\ncommands:\n");
     for (const [name, c] of Object.entries(COMMANDS)) out.write(`  ${name.padEnd(11)} ${c.help}\n`);
-    out.write(`\nThe API: https://$HSCLI_API_HOST/v1. State (api-key, harness files): ${paths.stateDir()}\n`);
+    out.write(`\nThe API: https://$HSCLI_API_HOST/v1. State (api-key, harness files): ${display(String(paths.stateDir()))}\n`);
 }
 
 app.main(async (ctx) => {
@@ -50,11 +54,11 @@ app.main(async (ctx) => {
     if (cmd === undefined) { usage(ctx.stderr); return 2; }
     if (cmd === "-h" || cmd === "--help" || cmd === "help") { usage(ctx.stdout); return 0; }
     if (cmd === "--version" || cmd === "version") { ctx.stdout.write(`hscli ${VERSION}\n`); return 0; }
-    if (!Object.hasOwn(COMMANDS, cmd)) { ctx.stderr.write(`hscli: unknown command '${cmd}'\n\n`); usage(ctx.stderr); return 2; }
+    if (!Object.hasOwn(COMMANDS, cmd)) { ctx.stderr.write(`hscli: unknown command '${display(cmd)}'\n\n`); usage(ctx.stderr); return 2; }
     try {
         return await COMMANDS[cmd].fn({ args: rest, env: ctx.env, stdin: ctx.stdin, stdout: ctx.stdout, stderr: ctx.stderr }, rest);
     } catch (e) {
-        if (e instanceof api.HscliError) { ctx.stderr.write(`hscli ${cmd}: ${e.message}\n`); return e.rc; }
+        if (e instanceof api.HscliError) { ctx.stderr.write(`hscli ${display(cmd)}: ${display(e.message)}\n`); return e.rc; }
         throw e;
     }
 });

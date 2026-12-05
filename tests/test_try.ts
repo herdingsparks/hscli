@@ -147,3 +147,27 @@ test("try: streamed text prints as the whole text trimmed would", () => {
     test.eq(got, "head:391 \nis it.");
     test.eq(t.wrote, true);
 });
+
+test("malformed nested SSE records and non-string finish markers close the stream", async () => {
+    for (const choices of [{}, [null], [{delta: 1}], [{finish_reason: true}]]) {
+        const f = stream([ev({choices})]);
+        test.ok((await failure(() => readStream(f.res, newStreamed(), () => {}))).includes("invalid SSE"));
+        test.eq(f.closed(), true);
+    }
+});
+
+test("live streaming delivers deltas without retaining the transcript", async () => {
+    const f = stream([ev({choices: [{delta: {content: "a", reasoning_content: "b"}, finish_reason: "stop"}]})]);
+    const state = newStreamed();
+    await readStream(f.res, state, delta => test.eq(delta.reasoning, "b"), false);
+    test.eq(state.content + state.reasoning, "");
+    test.eq(state.finish, "stop");
+});
+
+test("streamed terminal controls stay inert across deltas", () => {
+    let output = "";
+    const sink = {write: (s: string) => { output += s; }, flush() {}};
+    const t = new Trimmed(sink as Hull.MainOutput);
+    t.add("a\x1b"); t.add("[31m\r\x9bword\n"); t.add("b");
+    test.eq(output, "a\\x1b[31m\\x0d\\x9bword\nb");
+});

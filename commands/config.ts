@@ -1,3 +1,4 @@
+import { display } from "../lib/display.ts";
 // hscli config HARNESS: the harness's files, generated in hscli's state
 // directory (configs/HARNESS/) from what the API says the key may do, and
 // printed. The user's
@@ -6,6 +7,8 @@
 //
 // hscli shell-init: shell functions that start each harness with them,
 // since hscli itself never starts a program.
+import { crypto } from "hull:crypto";
+import { encoding } from "hull:encoding";
 import { fs } from "hull:fs";
 import * as api from "../lib/api.ts";
 import { capabilities } from "../lib/capabilities.ts";
@@ -17,8 +20,8 @@ export type Harness = "pi" | "opencode" | "aider" | "nod";
 
 export const FILES: Record<Harness, string[]> = {
     pi: ["pi-herding-sparks.js", "model"],
-    opencode: ["opencode.json"],
-    aider: ["aider-models.json", "aider-settings.yml", "model"],
+    opencode: ["opencode.json", "provider.sh"],
+    aider: ["aider-models.json", "aider-settings.yml", "model", "provider.sh"],
     nod: ["provider.sh"],
 };
 
@@ -32,15 +35,34 @@ function header(harness: Harness): string {
         + "Regenerated each time the harness is started through hscli; edits are lost.";
 }
 
-export function generate(harness: string, d: Description, base: string, keyFile: string): Record<string, string> {
+// Read once: a login racing with launch may replace the file, but cannot change
+// the bytes between verification and use. The digest covers the full bearer.
+function shellCredential(keyFile: string, fingerprint: string, variable: string): string {
+    return [
+        `hscli_key=$(cat ${paths.shq(keyFile)}) || return 1`,
+        "if command -v sha256sum >/dev/null 2>&1; then",
+        '    hscli_sum=$(printf %s "$hscli_key" | sha256sum) || return 1',
+        "else",
+        '    hscli_sum=$(printf %s "$hscli_key" | shasum -a 256) || return 1',
+        "fi",
+        `if [ "\${hscli_sum%% *}" != ${paths.shq(fingerprint)} ]; then`,
+        '    unset hscli_key hscli_sum',
+        '    echo "hscli: credential changed since discovery; relaunch the harness" >&2',
+        '    return 1',
+        'fi',
+        `export ${variable}="$hscli_key"`,
+        "unset hscli_key hscli_sum",
+    ].join("\n");
+}
+
+export function generate(harness: string, d: Description, base: string, keyFile: string, fingerprint: string): Record<string, string> {
     const ms = capabilities(d);
     if (harness === "nod") {
         return { "provider.sh": [
             "export LLM_PROVIDER=compatible",
             `export LLM_MODEL=${paths.shq(ms[0].id)}`,
             `export OPENAI_COMPATIBLE_BASE_URL=${paths.shq(base)}`,
-            `OPENAI_COMPATIBLE_API_KEY=$(cat ${paths.shq(keyFile)}) || return 1`,
-            "export OPENAI_COMPATIBLE_API_KEY",
+            shellCredential(keyFile, fingerprint, "OPENAI_COMPATIBLE_API_KEY"),
             "",
         ].join("\n") };
     }
@@ -53,27 +75,33 @@ export function generate(harness: string, d: Description, base: string, keyFile:
             cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: m.input, maxTokens: Math.min(m.output, m.input), compat }));
         return { model: ms[0].id + "\n", "pi-herding-sparks.js": `// ${header("pi")}
 import { readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 
 export default function (pi) {
+  const key = readFileSync(${JSON.stringify(keyFile)}, "utf8").trim();
+  if (createHash("sha256").update(key).digest("hex") !== ${JSON.stringify(fingerprint)})
+    throw new Error("hscli: credential changed since discovery; relaunch the harness");
   pi.registerProvider("herding-sparks", {
     name: "Herding Sparks",
     baseUrl: ${JSON.stringify(base)},
     api: "openai-completions",
-    apiKey: readFileSync(${JSON.stringify(keyFile)}, "utf8").trim(),
+    apiKey: key,
     models: ${JSON.stringify(list, null, 2).replace(/\n/g, "\n    ")},
   });
 }
 ` };
     }
     if (harness === "opencode") {
+        const variable = "HSCLI_OPENCODE_KEY_" + fingerprint;
         const doc: Record<string, unknown> = { $schema: "https://opencode.ai/config.json", _comment: header("opencode"),
             provider: { "herding-sparks": { npm: "@ai-sdk/openai-compatible", name: "Herding Sparks",
-                options: { baseURL: base, apiKey: `{file:${keyFile}}` },
+                options: { baseURL: base, apiKey: `{env:${variable}}` },
                 models: Object.fromEntries(ms.map((m) => [m.id, { name: `${m.id} (Herding Sparks)`,
                     limit: { context: m.combined, input: m.input, output: m.output } }])) } } };
         delete doc._comment;   // OpenCode's schema has no comment field
         doc.model = `herding-sparks/${ms[0].id}`;   // hs-opencode starts on it; the user's own config is merged under
-        return { "opencode.json": JSON.stringify(doc, null, 2) + "\n" };
+        return { "opencode.json": JSON.stringify(doc, null, 2) + "\n",
+            "provider.sh": shellCredential(keyFile, fingerprint, variable) + "\n" };
     }
     if (harness === "aider") {
         const meta = Object.fromEntries(ms.map((m) => [`openai/${m.id}`, { max_input_tokens: Math.min(m.input, m.combined - m.output),
@@ -82,7 +110,10 @@ export default function (pi) {
         // The API requires max_tokens, which aider doesn't send unless told.
         if (ms.some(m => m.output >= m.combined)) throw new api.HscliError("the reported Aider output reservation leaves no input space");
         const settings = ms.map((m) => `- name: ${JSON.stringify("openai/" + m.id)}\n  extra_params:\n    max_tokens: ${m.output}\n`).join("");
-        return { model: ms[0].id + "\n", "aider-models.json": JSON.stringify(meta, null, 2) + "\n", "aider-settings.yml": `# ${header("aider")}\n${settings}` };
+        return { model: ms[0].id + "\n", "provider.sh": [
+            `export OPENAI_API_BASE=${paths.shq(base)}`,
+            shellCredential(keyFile, fingerprint, "OPENAI_API_KEY"), "",
+        ].join("\n"), "aider-models.json": JSON.stringify(meta, null, 2) + "\n", "aider-settings.yml": `# ${header("aider")}\n${settings}` };
     }
     throw new api.HscliError(`no harness '${harness}': give pi, opencode, aider or nod`, 2);
 }
@@ -93,36 +124,54 @@ function isHarness(h: string | undefined): h is Harness {
 
 export async function config(ctx: Ctx, args: string[]): Promise<number> {
     const [harness, ...rest] = args;
-    const quiet = rest.includes("--quiet");
-    if (!isHarness(harness) || rest.some((a) => a !== "--quiet")) {
-        ctx.stderr.write("usage: hscli config pi|opencode|aider|nod [--quiet]\n");
+    if (rest.includes("--quiet")) {
+        ctx.stderr.write('hscli: legacy --quiet launchers are disabled; run eval "$(hscli shell-init)" and retry. For scripts use --print-dir >/dev/null.\n');
+        return 2;
+    }
+    const printDir = rest.includes("--print-dir");
+    if (!isHarness(harness) || rest.length > 1 || rest.some(a => a !== "--print-dir")) {
+        ctx.stderr.write("usage: hscli config pi|opencode|aider|nod [--print-dir]\n");
         return 2;
     }
     api.host(ctx.env);
     const key = api.readKey();
     const d = await api.describe(ctx.env, key);
     const w = api.expiryWarning(d.key.expires);
-    if (w) ctx.stderr.write(w + "\n");     // also with --quiet: hs-pi and the others show it at start
-    const files = generate(harness, d, api.baseUrl(ctx.env), paths.real("api-key"));
-    for (const [name, text] of Object.entries(files)) {
-        const rel = statePath(harness, name);
-        fs.write(`@state/${rel}`, text);
-        if (!quiet) ctx.stdout.write(`# ${paths.real(rel)}\n${text}`);
+    if (w) ctx.stderr.write(display(w) + "\n");
+    const files = generate(harness, d, api.baseUrl(ctx.env), paths.real("api-key"), encoding.hex.encode(crypto.sha256(key)));
+    const digest = encoding.hex.encode(crypto.sha256(JSON.stringify(files)));
+    const directory = statePath(harness, digest);
+    for (const [name, text] of Object.entries(files)) fs.write(`@state/${directory}/${name}`, text);
+    // One atomic publication point. A launcher retains its own complete generation.
+    fs.write(`@state/${statePath(harness, "current")}`, digest + "\n");
+    if (printDir) ctx.stdout.write(paths.real(directory) + "\n");
+    else {
+        for (const [name, text] of Object.entries(files)) ctx.stdout.write(`# ${paths.real(directory)}/${name}\n${text}`);
     }
     return 0;
 }
 
 export function shellInit(ctx: Ctx, args: string[]): number {
     if (args.length) { ctx.stderr.write("usage: eval \"$(hscli shell-init)\"\n"); return 2; }
-    const p = (h: Harness, f: string) => paths.shq(paths.real(statePath(h, f)));
-    const key = paths.shq(paths.real("api-key"));
-    ctx.stdout.write(`# hscli shell-init: start a harness with the Herding Sparks API.
-# Each function regenerates the harness's files from the key's own limits.
-hs-pi() { hscli config pi --quiet && pi -e ${p("pi", "pi-herding-sparks.js")} --model "herding-sparks/$(cat ${p("pi", "model")})" "$@"; }
-hs-nod() ( cd "\${HSCLI_NOD_DIR:?set HSCLI_NOD_DIR to the pinned Nod checkout}" && hscli config nod --quiet && . ${p("nod", "provider.sh")} && node --import tsx src/server/index.ts "$@"; )
-hs-opencode() { hscli config opencode --quiet && OPENCODE_CONFIG=${p("opencode", "opencode.json")} opencode "$@"; }
-hs-aider() { hscli config aider --quiet && OPENAI_API_BASE="https://$HSCLI_API_HOST/v1" OPENAI_API_KEY="$(cat ${key})" \\
-    aider --model "openai/$(cat ${p("aider", "model")})" --model-metadata-file ${p("aider", "aider-models.json")} --model-settings-file ${p("aider", "aider-settings.yml")} "$@"; }
+    ctx.stdout.write(`# Resolve the current profile and snapshot on every invocation.
+hs-pi() (
+    dir=$(hscli config pi --print-dir) || exit 1
+    model=$(cat "$dir/model") || exit 1
+    pi -e "$dir/pi-herding-sparks.js" --model "herding-sparks/$model" "$@"
+)
+hs-nod() (
+    dir=$(hscli config nod --print-dir) || exit 1
+    cd "\${HSCLI_NOD_DIR:?set HSCLI_NOD_DIR to the pinned Nod checkout}" && . "$dir/provider.sh" && node --import tsx src/server/index.ts "$@"
+)
+hs-opencode() (
+    dir=$(hscli config opencode --print-dir) || exit 1
+    . "$dir/provider.sh" && OPENCODE_CONFIG="$dir/opencode.json" opencode "$@"
+)
+hs-aider() (
+    dir=$(hscli config aider --print-dir) || exit 1
+    model=$(cat "$dir/model") || exit 1
+    . "$dir/provider.sh" && aider --model "openai/$model" --model-metadata-file "$dir/aider-models.json" --model-settings-file "$dir/aider-settings.yml" "$@"
+)
 `);
     return 0;
 }

@@ -7,7 +7,8 @@ import { httpClient } from "hull:http-client";
 import type { HttpResponse, HttpStream } from "hull:http-client";
 import { fs } from "hull:fs";
 import { encoding } from "hull:encoding";
-import type { ApiErrorBody, Description, Env, KeyReport, Model } from "./types.ts";
+import type { Description, Env } from "./types.ts";
+import { keyReport, modelList, record } from "./wire.ts";
 
 export const KEY_FILE = "@state/api-key";
 export const KEY_RE = /^hsk_[0-9a-f]{12}_[A-Za-z0-9_-]{43}$/;
@@ -29,26 +30,21 @@ export function host(env: Env): string {
 export function baseUrl(env: Env): string { return `https://${host(env)}/v1`; }
 
 export function readKey(): string {
-    let k: string;
-    try { k = (encoding.utf8.decode(encoding.bytes.toU8(fs.read(KEY_FILE))) ?? "").trim(); } catch (_e) { k = ""; }
-    if (!KEY_RE.test(k)) throw new HscliError("no key stored: run hscli login");
-    return k;
+    let bytes: ArrayBuffer;
+    try {
+        bytes = fs.read(KEY_FILE);
+    } catch (e) {
+        if (record(e) && e.code === "not_found") throw new HscliError("no key stored: run hscli login");
+        throw new HscliError("cannot read stored API key: check state directory access");
+    }
+    const key = encoding.utf8.decode(encoding.bytes.toU8(bytes))?.trim();
+    if (!key || !KEY_RE.test(key)) throw new HscliError("invalid stored API key: run hscli login");
+    return key;
 }
 
 // A reply: its status, headers (lowercased names), raw body, and the body as
 // JSON, or null if it is not JSON.
 export interface Reply { status: number; headers: Record<string, string>; body: string; doc: unknown }
-
-// GET a path under /v1 with the key.
-export function get(env: Env, path: string, key: string): Promise<Reply> {
-    return send(env, "GET", path, key);
-}
-
-// POST a JSON document to a path under /v1 with the key. `timeoutMs` bounds
-// the whole request (Hull's default is 30 s).
-export function post(env: Env, path: string, key: string, doc: unknown, timeoutMs?: number): Promise<Reply> {
-    return send(env, "POST", path, key, JSON.stringify(doc), timeoutMs);
-}
 
 // POST a JSON document and hand back the reply as it arrives: its status and
 // headers once they come, the body read from the stream. `timeoutMs` bounds
@@ -59,20 +55,22 @@ export async function postStream(env: Env, path: string, key: string, doc: unkno
         Authorization: `Bearer ${key}`, Accept: "text/event-stream", "Content-Type": "application/json",
     };
     try {
-        return await httpClient.async.stream("POST", url, { headers, body: JSON.stringify(doc), timeoutMs, lifeMs: timeoutMs });
+        return await httpClient.async.stream("POST", url, { headers, body: JSON.stringify(doc), timeoutMs, lifeMs: timeoutMs, maxBytes: 16 * 1024 * 1024 });
     } catch (e) {
         throw reachError(url, e);
     }
 }
 
-// Read a stream's whole body as text (an error reply is short).
+// Keep a bounded diagnostic prefix, even when the upstream error is much larger.
 export async function readAll(s: HttpStream): Promise<Reply> {
     const parts: string[] = [];
+    let remaining = 8192;
     try {
-        for (;;) {
+        while (remaining > 0) {
             const t = await s.readText();
             if (t === null) break;
-            parts.push(t);
+            parts.push(t.slice(0, remaining));
+            remaining -= t.length;
         }
     } finally {
         s.close();
@@ -89,13 +87,12 @@ function reachError(url: string, e: unknown): HscliError {
     return new HscliError(`cannot reach ${url}: ${String(x?.message ?? e)}`);
 }
 
-async function send(env: Env, method: string, path: string, key: string, body?: string, timeoutMs?: number): Promise<Reply> {
+async function get(env: Env, path: string, key: string): Promise<Reply> {
     const url = `${baseUrl(env)}${path}`;
     const headers: Record<string, string> = { Authorization: `Bearer ${key}`, Accept: "application/json" };
-    if (body !== undefined) headers["Content-Type"] = "application/json";
     let r: HttpResponse;
     try {
-        r = await httpClient.async.request(method, url, { headers, body, ...(timeoutMs ? { timeoutMs } : {}) });
+        r = await httpClient.async.request("GET", url, { headers });
     } catch (e) {
         throw reachError(url, e);
     }
@@ -120,17 +117,17 @@ export function expiryWarning(expires: unknown, nowMs = Date.now()): string | nu
 
 // The API's error, for a message.
 export function apiError(r: Reply): string {
-    const e = (r.doc as ApiErrorBody | null)?.error;
-    return e ? `${r.status} ${e.code}: ${e.message}` : `HTTP ${r.status}`;
+    const e = record(r.doc) ? r.doc.error : undefined;
+    return record(e) && typeof e.code === "string" && typeof e.message === "string"
+        ? `${r.status} ${e.code}: ${e.message}` : `HTTP ${r.status}`;
 }
 
-// The key's report and the models it may use.
 export async function describe(env: Env, key: string): Promise<Description> {
     const k = await get(env, "/hs/key", key);
-    const report = k.doc as KeyReport | null;
-    if (k.status !== 200 || !report?.limits) throw new HscliError(`the API refused the key: ${apiError(k)}`);
+    if (k.status !== 200) throw new HscliError(`the API refused the key: ${apiError(k)}`);
+    if (!keyReport(k.doc)) throw new HscliError("invalid /hs/key response");
     const m = await get(env, "/models", key);
-    const data = (m.doc as { data?: unknown } | null)?.data;
-    if (m.status !== 200 || !Array.isArray(data)) throw new HscliError(`cannot list the models: ${apiError(m)}`);
-    return { key: report, models: data as Model[] };
+    if (m.status !== 200) throw new HscliError(`cannot list the models: ${apiError(m)}`);
+    if (!modelList(m.doc)) throw new HscliError("invalid /models response");
+    return { key: k.doc, models: m.doc.data };
 }

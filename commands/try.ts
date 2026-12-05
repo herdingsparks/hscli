@@ -5,6 +5,9 @@
 // timing, the token counts and the node that answered go to stderr.
 import { sseClient } from "hull:sse-client";
 import type { HttpStream } from "hull:http-client";
+import { outputLimit } from "../lib/capabilities.ts";
+import { display } from "../lib/display.ts";
+import { record, count } from "../lib/wire.ts";
 import * as api from "../lib/api.ts";
 import type { Ctx } from "../lib/types.ts";
 
@@ -26,43 +29,45 @@ export interface Streamed {
     done: boolean;
 }
 
-interface Chunk {
-    model?: string;
-    choices?: { delta?: { content?: string | null; reasoning_content?: string | null; reasoning?: string | null };
-                finish_reason?: string | null }[];
-    usage?: { prompt_tokens?: number; completion_tokens?: number } | null;
-    error?: { code?: string; message?: string } | null;
-}
-
 export function newStreamed(): Streamed {
     return { content: "", reasoning: "", finish: null, model: null, promptTokens: null, completionTokens: null, error: null, done: false };
 }
 
 // Take one event's data into `out`; unreadable chunks are skipped and [DONE]
 // marks completion. Returns the answer and thinking text it added.
-export function applyChunk(out: Streamed, data: string): { content: string; reasoning: string } {
+export function applyChunk(out: Streamed, data: string, collect = true): { content: string; reasoning: string } {
     const added = { content: "", reasoning: "" };
     const d = data.trim();
     if (out.done || out.error !== null || d === "") return added;
     if (d === "[DONE]") { out.done = true; return added; }
-    let c: Chunk;
-    try { c = JSON.parse(d) as Chunk; } catch (_e) { return added; }
-    if (c === null || typeof c !== "object") return added;
+    let c: unknown;
+    try { c = JSON.parse(d); } catch (_e) { return added; }
+    if (!record(c)) return added;
     if (typeof c.model === "string") out.model = c.model;
+    if (c.choices !== undefined && !Array.isArray(c.choices)) throw new Error("invalid SSE choices");
     for (const ch of c.choices ?? []) {
+        if (!record(ch) || (ch.delta != null && !record(ch.delta))) throw new Error("invalid SSE choice");
         const dl = ch.delta ?? {};
         if (typeof dl.content === "string") added.content += dl.content;
         const r = dl.reasoning_content ?? dl.reasoning;
         if (typeof r === "string") added.reasoning += r;
-        if (ch.finish_reason) out.finish = ch.finish_reason;
+        if (ch.finish_reason != null) {
+            if (typeof ch.finish_reason !== "string" || !ch.finish_reason.trim()) throw new Error("invalid SSE finish reason");
+            out.finish = ch.finish_reason;
+        }
     }
-    out.content += added.content;
-    out.reasoning += added.reasoning;
-    if (c.usage) {
-        if (typeof c.usage.prompt_tokens === "number") out.promptTokens = c.usage.prompt_tokens;
-        if (typeof c.usage.completion_tokens === "number") out.completionTokens = c.usage.completion_tokens;
+    if (collect) {
+        out.content += added.content;
+        out.reasoning += added.reasoning;
     }
-    if (c.error) out.error = `${c.error.code ?? "error"}: ${c.error.message ?? "the stream failed"}`;
+    if (record(c.usage)) {
+        if (count(c.usage.prompt_tokens)) out.promptTokens = c.usage.prompt_tokens;
+        if (count(c.usage.completion_tokens)) out.completionTokens = c.usage.completion_tokens;
+    }
+    if (c.error != null) {
+        if (!record(c.error)) throw new Error("invalid SSE error");
+        out.error = `${typeof c.error.code === "string" ? c.error.code : "error"}: ${typeof c.error.message === "string" ? c.error.message : "the stream failed"}`;
+    }
     return added;
 }
 
@@ -79,10 +84,10 @@ export function parseStream(body: string): Streamed {
 // that reason for the optional usage chunk, but stop immediately on [DONE].
 // Own cleanup even if parsing or the output callback throws.
 export async function readStream(res: HttpStream, out: Streamed,
-    onText: (added: { content: string; reasoning: string }) => void): Promise<void> {
+    onText: (added: { content: string; reasoning: string }) => void, collect = true): Promise<void> {
     try {
         for await (const ev of sseClient.events(res)) {
-            onText(applyChunk(out, ev.data));
+            onText(applyChunk(out, ev.data, collect));
             if (out.done || out.error !== null) break;
         }
         if (!out.done && out.finish === null && out.error === null)
@@ -103,13 +108,14 @@ export class Trimmed {
     private held = "";
     constructor(out: Hull.MainOutput, head = "") { this.out = out; this.head = head; }
     add(text: string): void {
+        text = display(text, true);
         if (!this.started) {
             text = text.replace(/^\s+/, "");
             if (text === "") return;
             this.started = true;
             this.out.write(this.head);
         }
-        const body = text.replace(/\s+$/, "");
+        const body = text.trimEnd();
         if (body === "") { this.held += text; return; }
         this.out.write(this.held + body);
         this.held = text.slice(body.length);
@@ -129,7 +135,7 @@ export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
         if (a === "--thinking") { thinking = true; continue; }
         if (a === "--max-tokens") {
             const v = Number(args[++i]);
-            if (!Number.isInteger(v) || v < 1) { ctx.stderr.write(USAGE); return 2; }
+            if (!Number.isSafeInteger(v) || v < 1) { ctx.stderr.write(USAGE); return 2; }
             maxTokens = v;
             continue;
         }
@@ -143,11 +149,13 @@ export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
     const key = api.readKey();
     const d = await api.describe(ctx.env, key);
     const w = api.expiryWarning(d.key.expires);
-    if (w) ctx.stderr.write(w + "\n");
-    const model = d.models[0]?.id;
-    if (!model) throw new api.HscliError("the API lists no model for this key");
-    const cap = d.key.limits.max_tokens ?? 16384;
-    const limit = Math.min(maxTokens ?? DEFAULT_MAX_TOKENS, cap);
+    if (w) ctx.stderr.write(display(w) + "\n");
+    const selected = d.models[0];
+    if (!selected) throw new api.HscliError("the API lists no model for this key");
+    const model = selected.id;
+    const cap = outputLimit(selected, d.key.limits);
+    if (maxTokens !== null && maxTokens > cap) throw new api.HscliError(`requested ${maxTokens} output tokens; ${model} allows at most ${cap}`);
+    const limit = maxTokens ?? Math.min(DEFAULT_MAX_TOKENS, cap);
 
     const t0 = Date.now();
     const res = await api.postStream(ctx.env, "/chat/completions", key, {
@@ -171,7 +179,7 @@ export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
                 if (thought.wrote && !answer.wrote) ctx.stderr.write("\n\n");
                 answer.add(added.content);
             }
-        });
+        }, false);
     } catch (e) {
         const x = e as { code?: string; message?: string } | undefined;
         cut = x?.code ? `${x.code}: ${x.message ?? ""}` : String(x?.message ?? e);
@@ -182,7 +190,7 @@ export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
 
     const node = res.headers["x-hs-node"];
     const out = s.completionTokens !== null ? `${s.completionTokens} tokens out` : "output not counted";
-    ctx.stderr.write(`hscli try: ${s.model ?? model}${node ? ` on ${node}` : ""}: ${s.promptTokens ?? "?"} tokens in, `
+    ctx.stderr.write(`hscli try: ${display(s.model ?? model)}${node ? ` on ${display(node)}` : ""}: ${s.promptTokens ?? "?"} tokens in, `
         + `${out}, ${secs.toFixed(1)} s\n`);
     if (cut !== null) throw new api.HscliError(`the reply stopped part-way: ${cut}`);
     if (s.error !== null) throw new api.HscliError(`the API failed the request part-way: ${s.error}`);

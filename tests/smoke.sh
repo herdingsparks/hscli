@@ -17,10 +17,10 @@ err=$(env -u HSCLI_API_HOST HULL_STATE_DIR="$STATE" "$BIN" status 2>&1 >/dev/nul
 check "status without HSCLI_API_HOST: non-zero, names the variable" '[ $rc -ne 0 ] && case "$err" in *HSCLI_API_HOST*) true;; *) false;; esac'
 out=$(HULL_STATE_DIR="$STATE" "$BIN" shell-init 2>/dev/null)
 check "shell-init prints hs-pi" 'case "$out" in *"hs-pi"*) true;; *) false;; esac'
-check "  pointing at configs/pi/" 'case "$out" in *"/configs/pi/pi-herding-sparks.js"*) true;; *) false;; esac'
+check "  resolving Pi configuration on launch" 'case "$out" in *"hscli config pi --print-dir"*) true;; *) false;; esac'
 err=$(env -u HSCLI_API_HOST HULL_STATE_DIR="$STATE" "$BIN" try 2>&1 >/dev/null); rc=$?
 check "try without HSCLI_API_HOST: non-zero, names the variable" '[ $rc -ne 0 ] && case "$err" in *HSCLI_API_HOST*) true;; *) false;; esac'
 err=$(HULL_STATE_DIR="$STATE" "$BIN" try --nope 2>&1 >/dev/null); rc=$?
 check "try with an unknown option: usage, exit 2" '[ $rc -eq 2 ] && case "$err" in *"usage: hscli try"*) true;; *) false;; esac'
-check "shell-init includes isolated Nod launcher" 'case "$out" in *"hs-nod()"*"configs/nod/provider.sh"*) true;; *) false;; esac'
+check "shell-init includes isolated Nod launcher" 'case "$out" in *"hs-nod()"*"hscli config nod --print-dir"*) true;; *) false;; esac'
 exit $fail

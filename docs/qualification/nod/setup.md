@@ -1,29 +1,6 @@
-# Native Nod setup and release scope
+# Nod qualification and release scope
 
-The qualified stock source is Nod 0.1.0 at commit `7539e1834292a3eed78fd952db2e0104aadc30f2`. Install Node.js 24.21.0, Corepack with pnpm 10.34.5, and PostgreSQL. From Bash or Zsh, after installing hscli 0.1.8, exporting the issued HSCLI_API_HOST and running hscli login:
-
-```sh
-git clone https://github.com/n8n-io/nod.git
-cd nod
-git checkout --detach 7539e1834292a3eed78fd952db2e0104aadc30f2
-corepack pnpm install --frozen-lockfile
-corepack pnpm exec vite build
-export HSCLI_NOD_DIR="$PWD"
-eval "$(hscli shell-init)"
-```
-
-Use a dedicated empty database and profile for initial setup. Supply its PostgreSQL connection string through DATABASE_URL. Set NOD_HOST=127.0.0.1, NODE_ENV=production and NOD_DATA_ROOT to your private profile directory. Provision NOD_AUTH_TOKEN and NOD_VAULT_KEY through your secret manager. For a fresh disposable profile the following generates both. Retain the same vault key for subsequent launches of a persistent profile.
-
-```sh
-umask 077
-export NOD_DATA_ROOT="$(mktemp -d)" NOD_HOST=127.0.0.1 NODE_ENV=production
-export NOD_AUTH_TOKEN="$(openssl rand -hex 32)" NOD_VAULT_KEY="$(openssl rand -base64 32)"
-: "${DATABASE_URL:?export a PostgreSQL connection string for Nod}"
-export DATABASE_URL
-hs-nod
-```
-
-The launcher runs the stock server in HSCLI_NOD_DIR. Use a trusted checkout. Start with a fresh Nod profile and database to avoid saved provider selections. Each launch authenticates to the configured API host, retrieves /v1/hs/key and /v1/models, selects the first visible model and regenerates only hscli-owned files. The generated shell fragment supplies the compatible provider, model and base URL, then reads the key file inside the launch subshell. Disable shell tracing when launching. Existing application settings files are preserved.
+For installation and launch instructions, see the [Nod quick start](../../../README.md#install-and-configure-stock-nod).
 
 ## Capabilities
 
