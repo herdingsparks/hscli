@@ -101,6 +101,35 @@ Each command writes that harness's settings from what your key may do, and
 starts it with them. Your own configuration of the harness is left as it
 is. Any arguments go to the harness, so `hs-pi --help` shows Pi's.
 
+### Install and configure stock Nod
+
+Use hscli 0.1.8 or later with the qualified Nod 0.1.0 source revision below. Install Node.js 24.21.0, Corepack with pnpm 10.34.5, and PostgreSQL. Complete the hscli host, login and shell setup above in Bash or Zsh.
+
+```sh
+git clone https://github.com/n8n-io/nod.git
+cd nod
+git checkout --detach 7539e1834292a3eed78fd952db2e0104aadc30f2
+corepack pnpm install --frozen-lockfile
+corepack pnpm exec vite build
+export HSCLI_NOD_DIR="$PWD"
+```
+
+For the first launch, create an empty PostgreSQL database owned by the Nod database user. Export its connection string as `DATABASE_URL`. Choose a fresh private data directory. Generate the following secrets once for this profile, save them in your secret manager, and restore the same values on later launches. In particular, Nod needs the original vault key to reopen stored credentials.
+
+```sh
+umask 077
+export NOD_DATA_ROOT="$HOME/.local/share/nod-sparks"
+mkdir -p "$NOD_DATA_ROOT"
+export NOD_HOST=127.0.0.1 NODE_ENV=production
+export NOD_AUTH_TOKEN="$(openssl rand -hex 32)"
+export NOD_VAULT_KEY="$(openssl rand -base64 32)"
+: "${DATABASE_URL:?export your Nod PostgreSQL connection string}"
+hscli config nod --quiet
+hs-nod
+```
+
+Keep `HSCLI_NOD_DIR` set to the absolute path of this trusted checkout. On every launch, `hs-nod` writes a complete configuration snapshot under `configs/nod/` in hscli’s state directory. It selects the first model visible to the authenticated key and passes the compatible provider, API URL and key to the Nod process. The generated file contains a reference to the key file. Keep shell tracing off when starting Nod. See the [qualified policy and live results](https://github.com/herdingsparks/hscli/blob/v0.1.8/integrations/nod/setup.md) for streaming, approval and context-recovery behavior.
+
 ## What to expect
 
 - **One model**, `qwen3_8-flash-next-fp4-local`. `hscli status` shows the prompt limit of your
@@ -237,6 +266,8 @@ hscli --version
 The [releases](https://github.com/herdingsparks/hscli/releases) page says
 what changed.
 
+After upgrading from a version that generated fixed configuration paths, reopen the shell or run `eval "$(hscli shell-init)"` once before launching a harness. The new launchers resolve the host and state directory on every invocation. Use `hscli config <harness> --print-dir` to obtain the complete snapshot for a manual launch. The `current` file under `configs/<harness>/` contains the last published directory name. Snapshots can be reused by running clients; remove obsolete directories only after those clients exit.
+
 From 0.1.6 the generated harness files live in `configs/<harness>/` in the
 state directory. Files an earlier hscli wrote at its top
 (`pi-herding-sparks.js`, `opencode.json`, `aider-models.json`,
@@ -297,7 +328,7 @@ hscli builds there.
 | `hscli shell-init` | prints the shell functions `hs-pi`, `hs-opencode`, `hs-aider`, `hs-nod` |
 
 Each function regenerates its harness's files and starts it pointed at
-them: Pi with `-e <state>/configs/pi/pi-herding-sparks.js` (a Pi extension that
+them: Pi with `-e <snapshot>/pi-herding-sparks.js` (a Pi extension that
 registers the provider), OpenCode with `OPENCODE_CONFIG`, Aider with
 `--model-metadata-file` and `--model-settings-file` (the API requires
 `max_tokens`, which Aider doesn't send unless told). Your own harness

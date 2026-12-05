@@ -29,6 +29,7 @@ hscli: check
 check: types $(TSC)
 	$(HULL) check --types .
 	node tests/stream.mjs "$(HULL)"
+	node tests/config-refresh.mjs "$(HULL)"
 
 # The declarations match the hull that builds: regenerated from it each time
 # (types/ is not committed). `-o` keeps hull types from writing tsconfig files

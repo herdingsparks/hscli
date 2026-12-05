@@ -69,8 +69,3 @@ export interface Description {
     key: KeyReport;
     models: Model[];
 }
-
-// The API's error body.
-export interface ApiErrorBody {
-    error?: { code: string; message: string };
-}

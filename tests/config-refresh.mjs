@@ -1,0 +1,96 @@
+// Run the real CLI against a synthetic loopback gateway. Only the URL transport
+// is substituted in the temporary copy so no production key, DNS or TLS is needed.
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {promisify} from 'node:util';
+import {createServer} from 'node:http';
+import {once} from 'node:events';
+import {mkdtemp, mkdir, cp, readFile, writeFile, rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join, resolve} from 'node:path';
+import {randomBytes} from 'node:crypto';
+
+const exec = promisify(execFile);
+const root = await mkdtemp(join(tmpdir(), 'hscli-refresh-'));
+const hull = process.argv[2]?.includes('/') ? resolve(process.argv[2]) : process.argv[2] ?? "hull";
+const key = () => 'hsk_' + randomBytes(6).toString('hex') + '_' + randomBytes(32).toString('base64url');
+const profiles = [key(), key()];
+const limits = {max_tokens: 1000, max_prompt_tokens: 2000};
+let invalidReport = false, invalidModels = false, revision = 0;
+const reservations = [];
+const server = createServer(async (req, res) => {
+    const profile = profiles.indexOf(req.headers.authorization?.slice(7));
+    if (profile < 0) { res.writeHead(401); res.end(); return; }
+    const model = {id: 'model-' + profile + '-' + revision, max_model_len: 3000, max_completion_tokens: 123};
+    if (req.url === '/v1/hs/key') res.end(JSON.stringify({key_id:'key', principal:'test', policy:'test', expires:null, limits,
+        usage:{nodes:invalidReport ? [null] : []}}));
+    else if (req.url === '/v1/models') res.end(JSON.stringify({data:invalidModels ? [null] : [model]}));
+    else {
+        const chunks = [];
+        for await (const c of req) chunks.push(c);
+        reservations.push(JSON.parse(Buffer.concat(chunks)).max_tokens);
+        res.writeHead(200, {'Content-Type':'text/event-stream'});
+        res.end('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
+    }
+});
+try {
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    for (const file of ['app.ts', 'commands', 'lib'])
+        await cp(new URL('../' + file, import.meta.url), join(root,file), {recursive:true});
+    const app = join(root,'app.ts');
+    await writeFile(app,(await readFile(app,'utf8')).replace('hosts: ["$HSCLI_API_HOST"]', 'hosts: ["127.0.0.1"]'));
+    const api = join(root,'lib/api.ts');
+    const original = await readFile(api,'utf8');
+    const fixture = original.replaceAll('const url = `${baseUrl(env)}${path}`;',
+        'const url = `http://127.0.0.1:' + server.address().port + '/v1${path}`;');
+    assert.notEqual(fixture, original);
+    await writeFile(api,fixture);
+    const states = [join(root,'profile A'), join(root,"profile B's")];
+    const env = {...process.env, HSCLI_API_HOST:'profile-a.example.test', HULL_STATE_DIR:states[0]};
+    for (const [i, state] of states.entries()) {
+        await mkdir(state);
+        await writeFile(join(state,'api-key'), profiles[i], {mode:0o600});
+    }
+    const cli = async (...args) => (await exec(hull,[join(root,'app.ts'),'--',...args],{env})).stdout;
+    const launchers = await cli('shell-init');
+    const cliArgs = ['config','aider','--print-dir'];
+    const first = (await cli(...cliArgs)).trim();
+    revision++;
+    const second = (await cli(...cliArgs)).trim();
+    const [old, fresh] = await Promise.all([first,second].map(dir => readFile(join(dir,'model'),'utf8')));
+    assert.deepEqual([old,fresh],['model-0-0\n','model-0-1\n']);
+    // Simulate an interrupted refresh. The existing published generation stays usable.
+    await rm(join(first,'model')); await mkdir(join(first,'model')); revision--;
+    await assert.rejects(() => cli(...cliArgs));
+    const current = join(states[0],'configs/aider/current');
+    assert.equal((await readFile(current,'utf8')).trim(),second.split('/').pop());
+    await rm(join(first,'model'),{recursive:true});
+    assert.deepEqual(await Promise.all([cli(...cliArgs),cli(...cliArgs)]),[first+'\n',first+'\n']);
+    env.HULL_STATE_DIR = states[1];
+    env.HSCLI_API_HOST = 'profile-b.example.test';
+    const shell = launchers + `
+set -eu
+hscli() { "$HULL_BIN" "$FIXTURE/app.ts" -- "$@"; }
+pi() { test "$4" = herding-sparks/model-1-0 && grep -F "$HULL_STATE_DIR" "$2" >/dev/null; }
+opencode() { grep -F 'herding-sparks/model-1-0' "$OPENCODE_CONFIG" >/dev/null; }
+node() { test "$OPENAI_COMPATIBLE_BASE_URL" = "https://$HSCLI_API_HOST/v1" && test "$LLM_MODEL" = model-1-0 && test "$OPENAI_COMPATIBLE_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")"; }
+aider() { test "$OPENAI_API_BASE" = "https://$HSCLI_API_HOST/v1" && test "$OPENAI_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")" && test "$2" = openai/model-1-0; }
+hs-pi && hs-opencode && hs-nod && hs-aider`;
+    await exec('bash',['-c',shell],{env:{...env,HULL_BIN:hull,FIXTURE:root,HSCLI_NOD_DIR:root}});
+    await cli('try','hello');
+    await assert.rejects(() => cli('try','--max-tokens','124','hello'), /allows at most 123/);
+    assert.deepEqual(reservations,[123]);
+    invalidModels = true;
+    await assert.rejects(() => cli('config','nod'), /invalid \/models response/);
+    invalidModels = false; invalidReport = true;
+    await assert.rejects(() => cli('status'), /invalid \/hs\/key response/);
+    await rm(join(states[1],'api-key'));
+    await assert.rejects(() => cli('status'), /no key stored/);
+    await mkdir(join(states[1],'api-key'));
+    await assert.rejects(() => cli('status'), /cannot read stored API key/);
+    console.log('  PASS  authenticated profile switch, atomic snapshots, budgets, discovery and key errors');
+} finally {
+    await new Promise(resolve => server.close(resolve));
+    await rm(root,{recursive:true,force:true});
+}

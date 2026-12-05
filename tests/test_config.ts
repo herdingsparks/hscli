@@ -125,3 +125,13 @@ test("physical capacity alone supplies no credential window", () => {
     const models = [{id: "physical-only", model_context: 12000, max_completion_tokens: 1800}];
     test.err(() => generate("nod", {...STD, models}, BASE, KEYFILE), "no context");
 });
+
+test("error response capture limits retained text and releases the stream", async () => {
+    let reads = 0, closed = false;
+    const stream = { status: 400, readText: async () => ++reads === 1 ? "x".repeat(9000) : null,
+        close() { closed = true; } };
+    const r = await api.readAll(stream as unknown as import("hull:http-client").HttpStream);
+    test.eq(r.body.length, 8192);
+    test.eq(reads, 1);
+    test.eq(closed, true);
+});
