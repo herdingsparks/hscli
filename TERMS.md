@@ -2,7 +2,7 @@
 
 What you can rely on when you use the API with a key issued to you: what it
 serves, the limits of your key, what the errors mean, how fast it is, how
-it is maintained, and how your data is handled. Version 5, 2026-11-28. The
+it is maintained, and how your data is handled. Version 6, 2026-12-05. The
 operator keeps the authoritative copy; this one is kept in step with it.
 Where it says "the host you were sent", that is the API host name that came
 with your key (`HSCLI_API_HOST` for hscli).
@@ -33,7 +33,7 @@ with your key (`HSCLI_API_HOST` for hscli).
 | --- | --- | --- |
 | Streams at once | 2 per node, 4 in all | further requests wait in a queue |
 | Queue | 4 per node; a place is held up to 60 s | `429 queue_full` at once when the queue is full; `queue_timeout` after 60 s |
-| `max_tokens` (or `max_completion_tokens`) | required, at most 16,384 | `400 max_tokens_required`, `400 max_tokens_exceeded` |
+| `max_tokens` (or `max_completion_tokens`) | required, at most 32,768 | `400 max_tokens_required`, `400 max_tokens_exceeded` |
 | Prompt | at most 131,072 tokens | `400 prompt_too_long`, naming the count and the limit |
 | `n`, `best_of` | 1 or absent | `400 unsupported_n` |
 | Request body | 4 MiB | `413 body_too_large` |
