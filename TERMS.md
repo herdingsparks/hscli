@@ -2,7 +2,7 @@
 
 What you can rely on when you use the API with a key issued to you: what it
 serves, the limits of your key, what the errors mean, how fast it is, how
-it is maintained, and how your data is handled. Version 6, 2026-12-05. The
+it is maintained, and how your data is handled. Version 7, 2026-12-05. The
 operator keeps the authoritative copy; this one is kept in step with it.
 Where it says "the host you were sent", that is the API host name that came
 with your key (`HSCLI_API_HOST` for hscli).
@@ -17,6 +17,20 @@ with your key (`HSCLI_API_HOST` for hscli).
   `404 not_found`.
 - **One model:** `qwen3_8-flash-next-fp4-local`, with a context of 262,144 tokens (prompt plus
   output).
+- **`GET /v1/models` reports your key's limits**, not only the model's.
+  Each model it lists carries:
+
+  | Field | Value for your key |
+  | --- | --- |
+  | `max_model_len`, `context_length` | the context your key can use: your prompt limit plus your output limit, 163,840, never more than the model's own |
+  | `max_prompt_tokens` | your prompt limit, 131,072 |
+  | `max_completion_tokens` | your `max_tokens` limit, 32,768 |
+  | `model_context` | the model's own context, 262,144 |
+
+  Clients that size themselves from `max_model_len` (vLLM's name) or
+  `context_length` therefore stay within what your key may send. A prompt
+  over 131,072 tokens is still refused (`400 prompt_too_long`) even when
+  prompt plus output would fit 163,840.
 - **One key** per third party, sent as `Authorization: Bearer <key>`. The
   key is shown once, when it is issued. If it is lost, ask for a new one;
   the old one is revoked.
