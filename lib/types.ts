@@ -58,6 +58,10 @@ export interface KeyReport {
 export interface Model {
     id: string;
     max_model_len?: number;
+    context_length?: number;
+    model_context?: number;
+    max_prompt_tokens?: number;
+    max_completion_tokens?: number;
 }
 
 // The key's report and the models it may use (api.describe).

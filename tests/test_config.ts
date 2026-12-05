@@ -15,7 +15,7 @@ const doc = (limits: Limits): Description => ({
 const STD = doc({ max_prompt_tokens: 65536, max_tokens: 16384 });
 const LEGAL = doc({ max_prompt_tokens: 131072, max_tokens: 16384 });
 
-test("pi: the context and output follow the key's tier", () => {
+test("pi: conservative context and credential output budget", () => {
     const std = generate("pi", STD, BASE, KEYFILE)["pi-herding-sparks.js"];
     const legal = generate("pi", LEGAL, BASE, KEYFILE)["pi-herding-sparks.js"];
     test.ok(std.includes('"contextWindow": 65536') && std.includes('"maxTokens": 16384'));
@@ -25,9 +25,17 @@ test("pi: the context and output follow the key's tier", () => {
     test.ok(std.includes('"thinkingFormat": "qwen-chat-template"') && std.includes('"maxTokensField": "max_tokens"'));
 });
 
+test("additive model discovery fields preserve existing hscli harness configuration", () => {
+    const models = LEGAL.models.map(m => ({ ...m, max_prompt_tokens: 131072, max_tokens: 16384 }));
+    for (const harness of ["pi", "opencode", "aider", "nod"]) {
+        test.eq(JSON.stringify(generate(harness, { ...LEGAL, models }, BASE, KEYFILE)),
+                JSON.stringify(generate(harness, LEGAL, BASE, KEYFILE)));
+    }
+});
+
 test("no limit in the policy: the model's own context", () => {
-    const f = generate("pi", doc({}), BASE, KEYFILE)["pi-herding-sparks.js"];
-    test.ok(f.includes('"contextWindow": 262144') && f.includes('"maxTokens": 16384'));
+    const f = generate("pi", doc({max_tokens: 1234}), BASE, KEYFILE)["pi-herding-sparks.js"];
+    test.ok(f.includes('"contextWindow": 262144') && f.includes('"maxTokens": 1234'));
     test.err(() => generate("pi", { ...doc({}), models: [{ id: "m" }] }, BASE, KEYFILE), "no context");
 });
 
@@ -36,7 +44,7 @@ test("opencode: a provider reading the key from its file, the model chosen", () 
     const p = c.provider["herding-sparks"];
     test.eq(p.options.baseURL, BASE);
     test.eq(p.options.apiKey, `{file:${KEYFILE}}`);
-    test.eq(p.models["qwen3_8-flash-next-fp4-local"].limit.context, 65536);
+    test.eq(p.models["qwen3_8-flash-next-fp4-local"].limit.context, 262144);
     test.eq(p.models["qwen3_8-flash-next-fp4-local"].limit.output, 16384);
     test.eq(c.model, "herding-sparks/qwen3_8-flash-next-fp4-local");
 });
@@ -46,11 +54,11 @@ test("aider: metadata and max_tokens, which the API requires", () => {
     const meta = JSON.parse(f["aider-models.json"])["openai/qwen3_8-flash-next-fp4-local"];
     test.eq(meta.max_input_tokens, 131072);
     test.eq(meta.max_output_tokens, 16384);
-    test.ok(f["aider-settings.yml"].includes("- name: openai/qwen3_8-flash-next-fp4-local\n  extra_params:\n    max_tokens: 16384\n"));
+    test.ok(f["aider-settings.yml"].includes('- name: "openai/qwen3_8-flash-next-fp4-local"\n  extra_params:\n    max_tokens: 16384\n'));
 });
 
 test("no generated file holds a key", () => {
-    for (const h of ["pi", "opencode", "aider"]) {
+    for (const h of ["pi", "opencode", "aider", "nod"]) {
         for (const text of Object.values(generate(h, STD, BASE, KEYFILE))) test.ok(!/hsk_/.test(text));
     }
 });
@@ -77,4 +85,43 @@ test("a key expiring within 14 days is warned of, with the date and days left", 
     test.eq(api.expiryWarning("2027-01-31T00:00:00+0000", now), null);   // already past: the API says key_expired
     test.eq(api.expiryWarning(null, now), null);
     test.eq(api.expiryWarning("soon", now), null);
+});
+
+test("credential and model refresh use the tighter model and key allowances", () => {
+    const d = doc({max_prompt_tokens: 7000, max_tokens: 2000});
+    d.models = [{id: "alpha", model_context: 12000, context_length: 8000, max_model_len: 8000, max_prompt_tokens: 6500, max_completion_tokens: 1800}];
+    const limits = () => JSON.parse(generate("opencode", d, BASE, KEYFILE)["opencode.json"]).provider["herding-sparks"].models;
+    test.eq(limits().alpha.limit.input, 6500);
+    test.eq(limits().alpha.limit.context, 8000);
+    test.eq(limits().alpha.limit.output, 1800);
+    test.eq(JSON.parse(generate("aider", d, BASE, KEYFILE)["aider-models.json"])["openai/alpha"].max_input_tokens, 6200);
+    d.key.limits = {max_tokens: 800, max_prompt_tokens: 3000};
+    d.models[0].id = "beta";
+    test.eq(limits().alpha, undefined);
+    test.eq(limits().beta.limit.input, 3000);
+    test.eq(limits().beta.limit.output, 800);
+    const script = generate("nod", d, BASE, KEYFILE)["provider.sh"];
+    test.ok(script.includes("LLM_MODEL='beta'") && script.includes(BASE) && script.includes(KEYFILE));
+    test.ok(!script.includes("alpha") && !script.includes("max_tokens"));
+});
+
+test("unknown budgets, empty discovery and invalid metadata cannot produce a configuration", () => {
+    test.err(() => generate("pi", doc({}), BASE, KEYFILE), "no output budget");
+    test.err(() => generate("nod", {...STD, models: []}, BASE, KEYFILE), "no available models");
+    for (const bad of [0, -1, 0.5, Infinity]) {
+        test.err(() => generate("aider", {...STD, models: [{id:"m", max_model_len:bad}]}, BASE, KEYFILE), "invalid token count");
+    }
+});
+
+test("Nod emits only a state-owned fragment, safely quoting model and key path", () => {
+    const d = {...STD, models: [{id: "Bob's model", max_model_len: 4096}]};
+    const files = generate("nod", d, BASE, "/tmp/test user's/key");
+    test.eq(Object.keys(files).join(","), "provider.sh");
+    test.ok(files["provider.sh"].includes("LLM_MODEL='Bob'\\''s model'"));
+    test.ok(files["provider.sh"].includes("cat '/tmp/test user'\\''s/key'"));
+});
+
+test("physical capacity alone supplies no credential window", () => {
+    const models = [{id: "physical-only", model_context: 12000, max_completion_tokens: 1800}];
+    test.err(() => generate("nod", {...STD, models}, BASE, KEYFILE), "no context");
 });
