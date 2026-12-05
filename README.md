@@ -84,7 +84,7 @@ after the `export`:
 eval "$(hscli shell-init)"
 ```
 
-It defines `hs-pi`, `hs-opencode` and `hs-aider`.
+It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For the pinned Nod installation and capability contract see [Native Nod setup and qualified r56 policy](https://github.com/herdingsparks/hscli/blob/v0.1.8/integrations/nod/setup.md).
 
 **6. Work.** Install the harness you want once:
 [Pi](https://github.com/badlogic/pi-mono) with
@@ -293,8 +293,8 @@ hscli builds there.
 | `hscli login [--stdin]` | reads the key from stdin, checks it with the API (`/v1/hs/key`), stores it in the state directory, mode 600 |
 | `hscli status [--json]` | the key's tier, expiry, limits, and today's use per node and in total |
 | `hscli try [--thinking] [--max-tokens N] [PROMPT]` | asks the model one question and prints the answer as it arrives, then the node, token counts and time |
-| `hscli config pi\|opencode\|aider` | generates that harness's files in the state directory (`configs/<harness>/`) from what the API says the key may do, and prints them |
-| `hscli shell-init` | prints the shell functions `hs-pi`, `hs-opencode`, `hs-aider` |
+| `hscli config pi\|opencode\|aider\|nod` | generates that harness's files in the state directory (`configs/<harness>/`) from what the API says the key may do, and prints them |
+| `hscli shell-init` | prints the shell functions `hs-pi`, `hs-opencode`, `hs-aider`, `hs-nod` |
 
 Each function regenerates its harness's files and starts it pointed at
 them: Pi with `-e <state>/configs/pi/pi-herding-sparks.js` (a Pi extension that
@@ -302,8 +302,7 @@ registers the provider), OpenCode with `OPENCODE_CONFIG`, Aider with
 `--model-metadata-file` and `--model-settings-file` (the API requires
 `max_tokens`, which Aider doesn't send unless told). Your own harness
 configuration is never touched, and no generated file holds the key: each
-reads it from the key file. The context and output limits come from your
-key's tier, so a new tier needs nothing but starting the harness again.
+reads it from the key file. Configuration uses the model listing and the key’s current limits. Stock Nod performs its own discovery and chooses its own request budgets.
 
 The state directory is `~/.local/state/hscli` (`$XDG_STATE_HOME/hscli` when
 set; `$HULL_STATE_DIR` overrides). Hull makes it 0700.

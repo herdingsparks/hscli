@@ -28,14 +28,14 @@ app.manifest({
     },
 });
 
-const VERSION = "0.1.7";
+const VERSION = "0.1.8";
 
 const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
     login: { fn: key.login, help: "Store your API key, read from stdin, once the API accepts it" },
     status: { fn: key.status, help: "Your key's tier, limits, expiry and today's use" },
     try: { fn: tryIt, help: "Ask the model one question, to see that everything works: hscli try [PROMPT]" },
-    config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider) and print it" },
-    "shell-init": { fn: config.shellInit, help: "Shell functions hs-pi, hs-opencode, hs-aider: eval \"$(hscli shell-init)\"" },
+    config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider, nod) and print it" },
+    "shell-init": { fn: config.shellInit, help: "Shell functions hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
 };
 
 function usage(out: Hull.MainOutput): void {
