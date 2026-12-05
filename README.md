@@ -84,7 +84,7 @@ after the `export`:
 eval "$(hscli shell-init)"
 ```
 
-It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For the pinned Nod installation and capability contract see [Native Nod setup](integrations/nod/setup.md).
+It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For the pinned Nod installation and capability contract see [Native Nod setup and qualified r56 policy](https://github.com/herdingsparks/hscli/blob/v0.1.8/integrations/nod/setup.md).
 
 **6. Work.** Install the harness you want once:
 [Pi](https://github.com/badlogic/pi-mono) with

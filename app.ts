@@ -28,7 +28,7 @@ app.manifest({
     },
 });
 
-const VERSION = "0.1.7";
+const VERSION = "0.1.8";
 
 const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
     login: { fn: key.login, help: "Store your API key, read from stdin, once the API accepts it" },
