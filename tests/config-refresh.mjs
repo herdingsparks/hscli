@@ -16,12 +16,14 @@ const hull = process.argv[2]?.includes('/') ? resolve(process.argv[2]) : process
 const key = () => 'hsk_' + randomBytes(6).toString('hex') + '_' + randomBytes(32).toString('base64url');
 const profiles = [key(), key()];
 const limits = {max_tokens: 1000, max_prompt_tokens: 2000};
+let sameModel = false, requests = 0;
 let invalidReport = false, invalidModels = false, revision = 0;
 const reservations = [];
 const server = createServer(async (req, res) => {
+    requests++;
     const profile = profiles.indexOf(req.headers.authorization?.slice(7));
     if (profile < 0) { res.writeHead(401); res.end(); return; }
-    const model = {id: 'model-' + profile + '-' + revision, max_model_len: 3000, max_completion_tokens: 123};
+    const model = {id: 'model-' + (sameModel ? 0 : profile) + '-' + revision, max_model_len: 3000, max_completion_tokens: 123};
     if (req.url === '/v1/hs/key') res.end(JSON.stringify({key_id:'key', principal:'test', policy:'test', expires:null, limits,
         usage:{nodes:invalidReport ? [null] : []}}));
     else if (req.url === '/v1/models') res.end(JSON.stringify({data:invalidModels ? [null] : [model]}));
@@ -78,6 +80,46 @@ node() { test "$OPENAI_COMPATIBLE_BASE_URL" = "https://$HSCLI_API_HOST/v1" && te
 aider() { test "$OPENAI_API_BASE" = "https://$HSCLI_API_HOST/v1" && test "$OPENAI_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")" && test "$2" = openai/model-1-0; }
 hs-pi && hs-opencode && hs-nod && hs-aider`;
     await exec('bash',['-c',shell],{env:{...env,HULL_BIN:hull,FIXTURE:root,HSCLI_NOD_DIR:root}});
+    const harnesses = ['pi', 'opencode', 'aider', 'nod'];
+    const before = requests;
+    for (const harness of harnesses) {
+        // Old shell functions execute the fixed-path launcher only on success.
+        await assert.rejects(() => exec('bash', ['-c',
+            '"$1" "$2" -- config "$3" --quiet && exit 99', 'legacy', hull, app, harness], {env}),
+            err => err.code === 2 && err.stderr.includes('shell-init'));
+    }
+    assert.equal(requests, before);
+    sameModel = true;
+    const snapshots = async () => Promise.all(harnesses.map(async h => (await cli('config',h,'--print-dir')).trim()));
+    const previous = await snapshots();
+    const keyFile = join(states[1], 'api-key');
+    await writeFile(keyFile, profiles[0]);
+    const refreshed = await snapshots();
+    for (const [i, h] of harnesses.entries()) {
+        assert.notEqual(previous[i], refreshed[i], h);
+        async function use(dir) {
+            if (h === 'pi') {
+                const js = await readFile(join(dir,'pi-herding-sparks.js'));
+                const extension = await import('data:text/javascript;base64,' + js.toString('base64'));
+                let registered = false;
+                extension.default({registerProvider(_name, provider) {
+                    assert.ok(provider.apiKey === profiles[0]);
+                    registered = true;
+                }});
+                assert.ok(registered);
+                return;
+            }
+            let variable = h === 'nod' ? 'OPENAI_COMPATIBLE_API_KEY' : 'OPENAI_API_KEY';
+            if (h === 'opencode') {
+                const doc = JSON.parse(await readFile(join(dir,'opencode.json')));
+                variable = /^\{env:(\w+)\}$/.exec(doc.provider['herding-sparks'].options.apiKey)[1];
+            }
+            await exec('bash', ['-c', '. "$1/provider.sh" && test "${!2}" = "$(cat "$3")"',
+                'fixture', dir, variable, keyFile]);
+        }
+        await assert.rejects(() => use(previous[i]), /credential changed since discovery/);
+        await use(refreshed[i]);
+    }
     await cli('try','hello');
     await assert.rejects(() => cli('try','--max-tokens','124','hello'), /allows at most 123/);
     assert.deepEqual(reservations,[123]);

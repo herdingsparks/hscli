@@ -23,11 +23,10 @@ export NOD_DATA_ROOT="$(mktemp -d)" NOD_HOST=127.0.0.1 NODE_ENV=production
 export NOD_AUTH_TOKEN="$(openssl rand -hex 32)" NOD_VAULT_KEY="$(openssl rand -base64 32)"
 : "${DATABASE_URL:?export the test database connection string}"
 eval "$(hscli shell-init)"
-hscli config nod --quiet
 hs-nod
 ```
 
-For persistent use, store and restore the profile’s secrets as described in the [README](README.md#install-and-configure-stock-nod). Keep secrets out of logs, fixtures and shell traces. Reload shell-init once after upgrading from fixed configuration paths. Each launcher resolves its current state directory and uses the snapshot returned by config --print-dir. The launcher regenerates provider configuration from authenticated discovery and key status. Stock Nod performs its own discovery and chooses its own request budgets. Keep the model ID and token allowances out of product defaults. [Qualification record](integrations/nod/setup.md)
+For persistent use, store and restore the profile’s secrets as described in the [README](README.md#install-and-configure-stock-nod). Keep secrets out of logs, fixtures and shell traces. Reload shell-init once after upgrading from fixed configuration paths. Each launcher resolves its current state directory and uses the snapshot returned by config --print-dir. The launcher regenerates provider configuration from authenticated discovery and key status. Stock Nod performs its own discovery and chooses its own request budgets. Keep the model ID and token allowances out of product defaults. [Qualification record](docs/qualification/nod/setup.md)
 
 ## Verification
 
