@@ -141,8 +141,9 @@ is. Any arguments go to the harness, so `hs-pi --help` shows Pi's.
 
 ## What to expect
 
-- **One model**, `qwen3_8-flash-next-fp4-local`. `hscli status` shows the prompt limit of your
-  tier.
+- **One model, `hs-chat`.** Send `hs-chat`: the name stays when the model
+  behind it changes (today Qwen3.8-Flash-Next FP4-Local; `qwen38-flash-fp4l-sm121-tp1` pins it).
+  `hscli status` shows the prompt limit of your tier.
 - **Keep a conversation going.** The API sends every turn of a conversation
   to the node that already holds its context, so later turns start fast:
   about a second, even with 64k tokens of context. A new long
@@ -169,7 +170,7 @@ Any OpenAI SDK works, pointed at `https://<the host you were sent>/v1` with
 your key. Two things differ from OpenAI's defaults, and the API refuses a
 request without them: **`stream` must be true**, and **`max_tokens`** (or
 `max_completion_tokens`) **must be set**, at most your tier's output limit
-(`hscli status`). The model's id is `qwen3_8-flash-next-fp4-local`.
+(`hscli status`). The model to send is `hs-chat`.
 
 Python (`pip install openai`):
 
@@ -180,7 +181,7 @@ from openai import OpenAI
 key = open(os.path.expanduser("~/.local/state/hscli/api-key")).read().strip()
 client = OpenAI(base_url=f"https://{os.environ['HSCLI_API_HOST']}/v1", api_key=key)
 stream = client.chat.completions.create(
-    model="qwen3_8-flash-next-fp4-local",
+    model="hs-chat",
     messages=[{"role": "user", "content": "Write a haiku about sparks."}],
     max_tokens=2048,
     stream=True,
@@ -201,7 +202,7 @@ import { homedir } from "node:os";
 const apiKey = readFileSync(`${homedir()}/.local/state/hscli/api-key`, "utf8").trim();
 const client = new OpenAI({ baseURL: `https://${process.env.HSCLI_API_HOST}/v1`, apiKey });
 const stream = await client.chat.completions.create({
-  model: "qwen3_8-flash-next-fp4-local",
+  model: "hs-chat",
   messages: [{ role: "user", content: "Write a haiku about sparks." }],
   max_tokens: 2048,
   stream: true,
@@ -216,7 +217,7 @@ curl:
 curl -N "https://$HSCLI_API_HOST/v1/chat/completions" \
   -H "Authorization: Bearer $(cat ~/.local/state/hscli/api-key)" \
   -H "Content-Type: application/json" \
-  -d '{"model": "qwen3_8-flash-next-fp4-local", "stream": true, "max_tokens": 2048,
+  -d '{"model": "hs-chat", "stream": true, "max_tokens": 2048,
        "messages": [{"role": "user", "content": "Write a haiku about sparks."}]}'
 ```
 
