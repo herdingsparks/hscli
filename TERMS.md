@@ -2,7 +2,7 @@
 
 What you can rely on when you use the API with a key issued to you: what it
 serves, the limits of your key, what the errors mean, how fast it is, how
-it is maintained, and how your data is handled. Version 7, 2026-12-05. The
+it is maintained, and how your data is handled. Version 8, 2026-12-14. The
 operator keeps the authoritative copy; this one is kept in step with it.
 Where it says "the host you were sent", that is the API host name that came
 with your key (`HSCLI_API_HOST` for hscli).
@@ -15,8 +15,11 @@ with your key (`HSCLI_API_HOST` for hscli).
   `GET /v1/hs/key`, which reports your key's tier, limits, expiry and
   today's use (per node and in total). Anything else answers
   `404 not_found`.
-- **One model:** `qwen3_8-flash-next-fp4-local`, with a context of 262,144 tokens (prompt plus
-  output).
+- **One model, `hs-chat`**, with a context of 262,144 tokens (prompt plus
+  output). Today it is Qwen3.8-Flash-Next FP4-Local. Send `hs-chat`: the name
+  stays when the model behind it changes. To pin this exact model, send
+  `qwen38-flash-fp4l-sm121-tp1`. The former name, `qwen3_8-flash-next-fp4-local`, is no longer
+  served and answers 404.
 - **`GET /v1/models` reports your key's limits**, not only the model's.
   Each model it lists carries:
 
@@ -101,7 +104,7 @@ the same object as an SSE event inside a `200` stream (§3). Act on `code`;
 | 400 | `stream_required`, `max_tokens_required`, `max_tokens_exceeded`, `max_tokens_over_budget`, `prompt_too_long`, `unsupported_n`, `invalid_json`, `invalid_max_tokens`, `invalid_stream`, `missing_model` | the request breaks a limit or isn't valid | fix the request; don't retry it unchanged |
 | 401 | `invalid_api_key` | the key is unknown or revoked | check the key |
 | 401 | `key_expired` | the key's expiry has passed | ask for a new key |
-| 403 | `model_not_permitted` | the key may not use that model | use `qwen3_8-flash-next-fp4-local` |
+| 403 | `model_not_permitted` | the key may not use that model | use `hs-chat` |
 | 404 | `model_not_found`, `not_found` | no such model or path | |
 | 413 | `body_too_large` | the body is over 4 MiB | |
 | 429 | `queue_full`, `queue_timeout` | every slot is busy | retry after `Retry-After` |
