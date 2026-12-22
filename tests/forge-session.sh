@@ -19,6 +19,7 @@ HULL_STATE_DIR="$s" hull stage-forge.ts -d :memory: -- --arch="$(uname -m)"
 src=$s/src
 mkdir "$src/hs"
 cd "$root"
+cp integrations/forge/startup.ts.in "$src/startup.ts"
 cp lib/{api,wire,types}.ts "$src/hs"
 sed -e 's/{ standalone }/{ operator }/' -e 's/host, readKey, describe/host, readKey/' integrations/forge/app.ts.in > "$src/app.ts"
 cat >> "$src/app.ts" <<'EOF'
@@ -26,7 +27,7 @@ const expected="hsk_"+"0".repeat(12)+"_"+"0".repeat(43);
 async function describe(env, key) {
     if (env.HSCLI_API_HOST === "routed.invalid") return {models:[{id:"auto",hs_route:"auto"}]};
     if (env.HSCLI_API_HOST !== "fixture.invalid" || key !== expected) throw Error("bad discovery");
-    return {models:[{id:"cloud",hs_route:"cloud"},{id:"fixture"}]};
+    return {models:[{id:"cloud",hs_route:"cloud"},{id:"fixture",context_length:32768},{id:"another"}]};
 }
 function standalone(sql,id,host,key,model) {
     let count=0;
@@ -93,3 +94,65 @@ expect {
 }
 END
 fi
+
+# Bare redirected input should continue to use ordinary line mode.
+printf 'y\nExplain this project\n/quit\n' | hscli forge > "$s/line" 2> "$s/prompts"
+grep -q fixture-answer "$s/prompts"
+if grep -F 'or q to quit' "$s/line"; then exit 1; fi
+mkdir src
+echo 'sample' > "src/file with spaces.ts"
+echo 'sample' > src/.hidden.ts
+TERM=xterm-256color NO_COLOR=1 expect <<'END'
+set timeout 8
+set stty_init "cols 108 rows 30"
+log_user 0
+proc see {pattern} {
+    expect {
+        -exact $pattern {puts "PASS $pattern"}
+        timeout {puts "Missing $pattern"; exit 3}
+        eof {puts "Unexpected exit before $pattern";exit 4}
+    }
+}
+proc finish {} {
+    expect {
+        eof {if {[lindex [wait] 3] != 0} {exit 5}}
+        timeout {exit 6}
+    }
+}
+spawn zsh -f -c {eval "$(hscli shell-init)"; hscli forge}
+see "1  fixture"
+see "2  another"
+see "or q to quit >"
+send -- "3\r"
+see "Choose a listed number"
+send -- "2\r"
+see "File or directory"
+send -- "q\r"
+finish
+spawn bash --noprofile --norc -c {eval "$(hscli shell-init)"; hscli forge}
+see "or q to quit >"
+send -- "\r"
+see "Context up to 32768"
+see "64 tool calls"
+see "Read-only tools"
+see "directory \[src\]"
+send -- "@state/api-key\r"
+see "State paths are unavailable"
+send -- "\r"
+see "Selected files   1"
+see "src/file with spaces.ts"
+send -- "r\r"
+see "File or directory"
+send -- "README.md\r"
+see "Selected files   1"
+send -- "l\r"
+see "README.md"
+send -- "y\r"
+see "forge ❯"
+send -- "Explain the project\r"
+see "Ready"
+see "fixture-answer"
+see "220 in · 20 out"
+send -- "/quit\r"
+finish
+END

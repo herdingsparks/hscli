@@ -7,6 +7,7 @@ import { display } from "../lib/display.ts";
 //
 // hscli shell-init: shell functions that start each harness with them,
 // since hscli itself never starts a program.
+import { forgeShell } from "./forge.ts";
 import { crypto } from "hull:crypto";
 import { encoding } from "hull:encoding";
 import { fs } from "hull:fs";
@@ -154,10 +155,7 @@ export async function config(ctx: Ctx, args: string[]): Promise<number> {
 export function shellInit(ctx: Ctx, args: string[]): number {
     if (args.length) { ctx.stderr.write("usage: eval \"$(hscli shell-init)\"\n"); return 2; }
     ctx.stdout.write(`# Resolve the current profile and snapshot on every invocation.
-hs-forge() ( command hscli-forge "$@" )
-hscli() {
-    if [ "\${1-}" = forge ]; then shift; hs-forge "$@"; else command hscli "$@"; fi
-}
+${forgeShell}
 hs-pi() (
     dir=$(hscli config pi --print-dir) || exit 1
     model=$(cat "$dir/model") || exit 1

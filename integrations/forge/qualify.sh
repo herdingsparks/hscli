@@ -38,6 +38,7 @@ git init -q "$tmp/repo"
 git -C "$tmp/repo" fetch --no-tags --depth=1 https://github.com/artalis-io/hull-forge.git "$pin"
 test "$(git -C "$tmp/repo" rev-parse FETCH_HEAD)" = "$pin"
 sh integrations/forge/build.sh "$tmp/repo"
+bash tests/forge-install.sh
 bash tests/forge.sh
 zsh -f tests/forge.sh
 bash tests/forge-session.sh "$tmp/repo"

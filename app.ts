@@ -39,7 +39,7 @@ const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
     status: { fn: key.status, help: "Your key's tier, limits, expiry and today's use" },
     try: { fn: tryIt, help: "Ask the model one question, to see that everything works: hscli try [PROMPT]" },
     config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider, nod) and print it" },
-    "shell-init": { fn: config.shellInit, help: "Enable hscli forge and shell functions hs-forge, hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
+    "shell-init": { fn: config.shellInit, help: "Enable hscli install forge, hscli forge and shell functions hs-forge, hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
 };
 
 function usage(out: Hull.MainOutput): void {
@@ -54,6 +54,10 @@ app.main(async (ctx) => {
     if (cmd === undefined) { usage(ctx.stderr); return 2; }
     if (cmd === "-h" || cmd === "--help" || cmd === "help") { usage(ctx.stdout); return 0; }
     if (cmd === "--version" || cmd === "version") { ctx.stdout.write(`hscli ${VERSION}\n`); return 0; }
+    if (cmd === "forge" || (cmd === "install" && rest[0] === "forge")) {
+        ctx.stderr.write('Enable the shell launcher first with eval "$(hscli shell-init)" and rerun the command.\n');
+        return 2;
+    }
     if (!Object.hasOwn(COMMANDS, cmd)) { ctx.stderr.write(`hscli: unknown command '${display(cmd)}'\n\n`); usage(ctx.stderr); return 2; }
     try {
         return await COMMANDS[cmd].fn({ args: rest, env: ctx.env, stdin: ctx.stdin, stdout: ctx.stdout, stderr: ctx.stderr }, rest);

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+import { fs } from "hull:fs";
+import type { Model } from "./hs/types.ts";
+import { capture } from "./lib/standalone/workspace.ts";
+import { projectTools } from "./lib/project/registry.ts";
+import { workspaceName } from "./lib/project/banner.ts";
+import { printable } from "./lib/interactive.ts";
+
+// Only catalog entries accepted by the explicit-deployment path are candidates.
+export function deployments(models: Model[]) {
+    return models.filter(m => m && typeof m === "object" && !("hs_route" in m) &&
+        typeof m.id === "string" && /^[a-zA-Z0-9_][\w./:@-]{0,159}$/.test(m.id));
+}
+
+// No credential or transport access. Only the bare shell launcher enables setup.
+export function choose(ctx: Hull.MainContext, models: Model[], host: string, ceiling: number, calls: number) {
+    const write = (s: string) => ctx.stdout.write(s);
+    function ask(question: string) {
+        write(question);
+        ctx.stdout.flush();
+        return ctx.stdin.read("l")?.trim() ?? null;
+    }
+    const cwd = workspaceName(ctx.env.PWD, ctx.env.HOME);
+    write("\n  Forge   " + printable(cwd).replace(/\n/g, "\\n") + "\n  " + host + "\n\n");
+    models.forEach((m, i) => write("  " + (i + 1) + "  " + m.id + "\n"));
+    let selected: Model;
+    for (;;) {
+        const input = ask("\n  Model [1] or q to quit > ");
+        if (input === null || input === "q") return;
+        const n = input === "" ? 1 : Number(input);
+        if (Number.isSafeInteger(n) && n >= 1 && n <= models.length) {
+            selected = models[n - 1];
+            break;
+        }
+        write("  Choose a listed number.\n");
+    }
+    const limits = [selected.context_length, selected.max_model_len, selected.model_context]
+        .filter((v): v is number => typeof v === "number" && Number.isSafeInteger(v) && v > 0);
+    const tools = projectTools(false, new Set<string>()).map(t => t.schema.name);
+    write("  Context up to " + Math.min(ceiling, ...limits) + " tokens · " + calls + " tool calls per turn\n");
+    write("  Read-only tools   " + tools.join(", ") + "\n");
+    const dirs = fs.list(".").filter(f => f.type === "dir").map(f => f.name);
+    const root = ["src", "lib"].find(p => dirs.includes(p)) ?? ".";
+    write("  Git ignore rules do not apply. Selected source can be sent to " + host + ".\n");
+    for (;;) {
+        const input = ask("\n  File or directory [" + root + "] or q to quit > ");
+        if (input === null || input === "q") return;
+        const path = input || root;
+        if (path === "@state" || path.startsWith("@state/")) {
+            write("  State paths are unavailable.\n");
+            continue;
+        }
+        let paths: string[];
+        try {
+            const snap = capture([path], [], true);
+            paths = snap.index?.paths() ?? snap.files.map(f => f.path);
+        } catch {
+            write("  Cannot select this path. Try a smaller project directory or source file.\n");
+            continue;
+        }
+        if (!paths.length || paths.some(p => p.startsWith("--") || p === "@state" || p.startsWith("@state/"))) {
+            write("  Unsupported selection. Choose a narrower path.\n");
+            continue;
+        }
+        write("  Selected files   " + paths.length + "\n");
+        const list = (items: string[]) => items.forEach(p => write("    " + printable(p) + "\n"));
+        list(paths.slice(0, 8));
+        if (paths.length > 8) write("    … " + (paths.length - 8) + " more\n");
+        for (;;) {
+            const answer = ask("  Start [y], list [l], reselect [r] or quit [q] > ");
+            if (answer === "y") return { model: selected.id, paths };
+            if (answer === "l") list(paths);
+            if (answer === "r") break;
+            if (answer === "q" || answer === null) return;
+        }
+    }
+}

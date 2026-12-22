@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Private composition root. The regular hscli binary has no project grant.
+import { choose, deployments } from "./startup.ts";
 import { app } from "hull:app";
 import { db } from "hull:db";
 import { run } from "./lib/standalone/cli.ts";
@@ -13,7 +14,7 @@ app.manifest({
     modules: ["hull/fs@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1",
         "hull/http-client@1", "hull/sse-client@1", "hull/tui@1"],
     tui: true, fs: { read: [".", "@state/api-key"] },
-    env: ["HSCLI_API_HOST", "PWD", "NO_COLOR", "TERM", "HOME"], hosts: ["$HSCLI_API_HOST"]
+    env: ["HSCLI_FORGE_INTERACTIVE", "HSCLI_API_HOST", "PWD", "NO_COLOR", "TERM", "HOME"], hosts: ["$HSCLI_API_HOST"]
 });
 
 app.main(async ctx => {
@@ -22,6 +23,7 @@ app.main(async ctx => {
     if (args.includes("--help")) {
         ctx.stdout.write([
             version + " via hscli",
+            "Run hscli forge with no arguments in a terminal to choose a model and preview files.",
             "hscli forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
             "            [--headless | --line] [--context N] [--output N] [--tool-calls N]",
             "hscli forge --model ID [--resume ID | --continue] --include PATH [--review | --export]",
@@ -52,12 +54,17 @@ app.main(async ctx => {
                 try { key = readKey(); }
                 catch { return refuse("no valid stored login. Run hscli login"); }
                 if (!model) {
-                    try {
-                        const { models } = await describe(ctx.env, key);
-                        model = models.find(m => m && !("hs_route" in m) && typeof m.id === "string" && m.id.length)?.id ?? "";
-                    }
+                    let choices;
+                    try { choices = deployments((await describe(ctx.env, key)).models); }
                     catch { return refuse("model discovery failed. Check hscli status"); }
-                    if (!model) return refuse("no explicit deployment available");
+                    if (!choices.length) return refuse("no explicit deployment available");
+                    if (!args.length && ctx.env.HSCLI_FORGE_INTERACTIVE === "1") {
+                        const setup = choose(ctx, choices, endpoint, opt.window, opt.limits!.calls);
+                        if (!setup) return 0;
+                        model = setup.model;
+                        // Reuse only the previewed names, even if a directory gains new files.
+                        for (const path of setup.paths) launch.push("--include", path);
+                    } else model = choices[0].id;
                 }
             }
         }

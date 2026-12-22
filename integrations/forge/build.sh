@@ -13,6 +13,7 @@ tar -xf "$stage/forge.tar" -C "$stage/source"
 src=$stage/out/src
 mkdir "$src/hs"
 cp lib/api.ts lib/wire.ts lib/types.ts "$src/hs/"
+cp integrations/forge/startup.ts.in "$src/startup.ts"
 cp integrations/forge/app.ts.in "$src/app.ts"
 if [ -x ./node_modules/.bin/tsc ]; then
     cp "$stage/source/tsconfig.json" "$src/"
