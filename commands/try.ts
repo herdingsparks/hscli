@@ -124,15 +124,25 @@ export class Trimmed {
     get wrote(): boolean { return this.started; }
 }
 
-const USAGE = "usage: hscli try [--thinking] [--max-tokens N] [PROMPT...]\n";
+const USAGE = "usage: hscli try [--thinking] [--reasoning-effort low|high|max] [--max-tokens N] [PROMPT...]\n";
 
 export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
     let thinking = false;
+    let effort: string | null = null;
     let maxTokens: number | null = null;
     const words: string[] = [];
     for (let i = 0; i < args.length; i++) {
         const a = args[i];
         if (a === "--thinking") { thinking = true; continue; }
+        if (a === "--reasoning-effort") {
+            const value = args[++i];
+            if (effort !== null || !["low", "high", "max"].includes(value)) {
+                ctx.stderr.write(USAGE);
+                return 2;
+            }
+            effort = value;
+            continue;
+        }
         if (a === "--max-tokens") {
             const v = Number(args[++i]);
             if (!Number.isSafeInteger(v) || v < 1) { ctx.stderr.write(USAGE); return 2; }
@@ -159,6 +169,7 @@ export async function tryIt(ctx: Ctx, args: string[]): Promise<number> {
 
     const t0 = Date.now();
     const res = await api.postStream(ctx.env, "/chat/completions", key, {
+        ...(effort === null ? {} : { reasoning_effort: effort }),
         model, stream: true, max_tokens: limit, stream_options: { include_usage: true },
         messages: [{ role: "user", content: prompt }],
     }, TIMEOUT_MS);

@@ -18,7 +18,7 @@ const profiles = [key(), key()];
 const limits = {max_tokens: 1000, max_prompt_tokens: 2000};
 let sameModel = false, requests = 0;
 let invalidReport = false, invalidModels = false, revision = 0;
-const reservations = [];
+const reservations = [], efforts = [];
 const server = createServer(async (req, res) => {
     requests++;
     const profile = profiles.indexOf(req.headers.authorization?.slice(7));
@@ -30,7 +30,9 @@ const server = createServer(async (req, res) => {
     else {
         const chunks = [];
         for await (const c of req) chunks.push(c);
-        reservations.push(JSON.parse(Buffer.concat(chunks)).max_tokens);
+        const body = JSON.parse(Buffer.concat(chunks));
+        reservations.push(body.max_tokens);
+        efforts.push(body.reasoning_effort);
         res.writeHead(200, {'Content-Type':'text/event-stream'});
         res.end('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
     }
@@ -122,7 +124,12 @@ hs-pi && hs-opencode && hs-nod && hs-aider`;
     }
     await cli('try','hello');
     await assert.rejects(() => cli('try','--max-tokens','124','hello'), /allows at most 123/);
-    assert.deepEqual(reservations,[123]);
+    for (const effort of ['low','high','max']) await cli('try','--reasoning-effort',effort,'hello');
+    await assert.rejects(() => cli('try','--reasoning-effort','none'), /usage:/);
+    await assert.rejects(() => cli('try','--reasoning-effort'), /usage:/);
+    await assert.rejects(() => cli('try','--reasoning-effort','low','--reasoning-effort','high'), /usage:/);
+    assert.deepEqual(reservations,[123,123,123,123]);
+    assert.deepEqual(efforts,[undefined,'low','high','max']);
     invalidModels = true;
     await assert.rejects(() => cli('config','nod'), /invalid \/models response/);
     invalidModels = false; invalidReport = true;
