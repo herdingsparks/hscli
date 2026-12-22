@@ -33,6 +33,11 @@ jobs:
         run: make
       - name: Smoke
         run: sh tests/smoke.sh ./hscli "$VERSION"
+      - name: Install companion test tools
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y expect zsh jq
+      - name: Qualify and package native Forge companion
+        run: bash integrations/forge/qualify.sh "${{ matrix.target }}"
       - name: What it links against
         run: file hscli; if [ "$RUNNER_OS" = Linux ]; then ldd hscli || true; else otool -L hscli; fi
       - name: Archive
@@ -58,7 +63,15 @@ jobs:
           path: dist
           merge-multiple: true
       - name: Checksums
-        run: cd dist && sha256sum hscli-*.tar.gz > SHA256SUMS && cat SHA256SUMS
+        run: |
+          cd dist
+          for target in macos-arm64 linux-arm64 linux-x86_64; do
+            for tool in hscli hscli-forge; do
+              test -s "$tool-${GITHUB_REF_NAME#v}-$target.tar.gz"
+            done
+          done
+          sha256sum hscli-*.tar.gz > SHA256SUMS
+          sha256sum -c SHA256SUMS
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
@@ -72,4 +85,5 @@ jobs:
           ```
 
           Or download the archive for your platform, check it with `shasum -a 256 -c SHA256SUMS --ignore-missing`, and put `hscli` on your PATH. Then see the README: `export HSCLI_API_HOST=...`, `hscli login`, `hscli status`, `eval "$(hscli shell-init)"`.
+          The optional `hscli-forge` archive uses the same hscli release version and platform. Check its checksum and install the companion alongside hscli. See [Forge setup](https://github.com/herdingsparks/hscli/blob/${{ github.ref_name }}/integrations/forge/README.md).
           EOF
