@@ -13,7 +13,7 @@ jobs:
       fail-fast: true
       matrix:
         include:
-          - { os: macos-15, target: macos-arm64 }
+          - { os: macos-26, target: macos-arm64 }
           - { os: ubuntu-24.04, target: linux-x86_64 }
           - { os: ubuntu-24.04-arm, target: linux-arm64 }
     timeout-minutes: 15
