@@ -26,3 +26,8 @@ jobs:
         run: make
       - name: Smoke
         run: sh tests/smoke.sh ./hscli
+      - name: Install companion test tools
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then sudo apt-get update && sudo apt-get install -y expect zsh jq; fi
+      - name: Qualify native Forge companion and packaged launcher
+        run: bash integrations/forge/qualify.sh

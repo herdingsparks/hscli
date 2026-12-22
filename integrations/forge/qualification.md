@@ -1,6 +1,6 @@
 # Companion and activity display qualification
 
-Local macOS ARM64 run on 2026-12-21. The unpublished hscli worktree starts at 45d134e0a6876f02683e3bb8829f56d5ffd0dbb6. Run `shasum -a 256 -c integrations/forge/qualification-rc.sha256` from its root to check the tested changes.
+Local macOS ARM64 run on 2026-12-21. The unpublished hscli worktree starts at 45d134e0a6876f02683e3bb8829f56d5ffd0dbb6. Run `shasum -a 256 -c integrations/forge/qualification-rc.sha256` from the original candidate checkout to check those historical changes. For the later release-pin hashes use hscli commit 367c8b5.
 
 The original stable companion used Forge 93065b07db92eb3c36914e9677f7546ed394ca93. The disposable candidate used that base plus the reviewed activity increment and the string 0.1.1-rc.1 in lib/standalone/options.ts and .github/workflows/ci.yml. All 372 files in the exported candidate tree matched the expected contents. The temporary Git tree was dca7fff5deadcf843e99c0e5dbec4ea3f2da9fc5. No release tag points at this object.
 
@@ -26,3 +26,7 @@ On macOS ARM64, the shell launcher used the existing hscli login at api.sparks.h
 - The raw answer was `"\n\ncopper-817"`. The value was correct after trimming whitespace. The strict byte comparison failed. Forge recorded the engineering outcome as unverified.
 
 This single turn exercises live authentication, inference, tool dispatch and persistence. It leaves live interactive steering and broader coding effectiveness unqualified.
+
+## Live interactive observations on 2026-12-22
+
+Two synthetic terminal runs against the same explicit deployment displayed the expected return value and the tool counter. The second showed 2,267 input and 272 output tokens. Offline history preserved the answer without pending changes. Reopening and quitting succeeded. Both live screen assertions timed out waiting for Ready in a particular order. A simulated replay observed Ready before the answer. Live return-to-idle timing remains unqualified.
