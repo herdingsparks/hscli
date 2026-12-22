@@ -8,6 +8,8 @@ nothing but the API: `https://$HSCLI_API_HOST/v1`.
 built in: hscli's only host grant is `"$HSCLI_API_HOST"`, so Hull refuses
 every other host, and refuses all of them when it's unset.
 
+**Local Forge integration.** See the [companion build and shell setup](integrations/forge/README.md) to use `hscli forge` with the current login.
+
 **Using Nod?** Follow the [Nod quick start](#install-and-configure-stock-nod). Once configured, run `hs-nod` to start the stock Nod server with your hscli login.
 
 The repositories:

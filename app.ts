@@ -39,7 +39,7 @@ const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
     status: { fn: key.status, help: "Your key's tier, limits, expiry and today's use" },
     try: { fn: tryIt, help: "Ask the model one question, to see that everything works: hscli try [PROMPT]" },
     config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider, nod) and print it" },
-    "shell-init": { fn: config.shellInit, help: "Shell functions hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
+    "shell-init": { fn: config.shellInit, help: "Enable hscli forge and shell functions hs-forge, hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
 };
 
 function usage(out: Hull.MainOutput): void {

@@ -1,0 +1,73 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Private composition root. The regular hscli binary has no project grant.
+import { app } from "hull:app";
+import { db } from "hull:db";
+import { run } from "./lib/standalone/cli.ts";
+import { options, version } from "./lib/standalone/options.ts";
+import { standalone } from "./lib/egress/profiles.ts";
+import { terminalScreen } from "./lib/project/terminal.ts";
+import { host, readKey, describe } from "./hs/api.ts";
+
+app.manifest({
+    state: { name: "hscli" }, databases: { named: { default: "@state/forge.db" } },
+    modules: ["hull/fs@1", "hull/db@1", "hull/encoding@1", "hull/crypto@1", "hull/time@1",
+        "hull/http-client@1", "hull/sse-client@1", "hull/tui@1"],
+    tui: true, fs: { read: [".", "@state/api-key"] },
+    env: ["HSCLI_API_HOST", "PWD", "NO_COLOR", "TERM", "HOME"], hosts: ["$HSCLI_API_HOST"]
+});
+
+app.main(async ctx => {
+    const refuse = (message: string) => { ctx.stderr.write("hscli forge: " + message + "\n"); return 2; };
+    const args = ctx.args;
+    if (args.includes("--help")) {
+        ctx.stdout.write([
+            version + " via hscli",
+            "hscli forge [--model ID] [--include PATH ...] [--allow-write FILE ...] [TASK]",
+            "            [--headless | --line] [--context N] [--output N] [--tool-calls N]",
+            "hscli forge --model ID [--resume ID | --continue] --include PATH [--review | --export]",
+            "hscli forge --list --include PATH | --sessions | --history ID",
+            "Use HSCLI_API_HOST and hscli login. New sessions default to the first non-routed model.",
+            "Selection defaults to source files under . and can be sent to the endpoint.",
+            "Preview with --list. Review patches before applying them. No checkout writes."
+        ].join("\n") + "\n");
+        return 0;
+    }
+    const local = ["--version", "--sessions", "--history"].includes(args[0]);
+    if (args.some(a => a === "--provider" || a === "--stdio" || a === "--check-provider" ||
+        a === "@state" || a.startsWith("@state/"))) return refuse("unsupported provider, protocol or state path");
+    const launch = local ? args : ["--provider", "herding", ...args];
+    let endpoint = "", model = "", key = "";
+    if (!local) {
+        let opt;
+        try { opt = options(launch, ""); }
+        catch { return refuse("invalid arguments. See hscli forge --help"); }
+        if (!opt.list && !opt.inspection) {
+            try { endpoint = host(ctx.env).toLowerCase(); }
+            catch { return refuse("set HSCLI_API_HOST to the trusted gateway hostname"); }
+            model = opt.model;
+            const offline = opt.review || opt.exportPatch || (opt.reconcile && !opt.acceptPlan);
+            if (!model && (offline || opt.resume || opt.latest || opt.reconcile || opt.carry || opt.repairFrom))
+                return refuse("specify --model ID for existing sessions");
+            if (!offline) {
+                try { key = readKey(); }
+                catch { return refuse("no valid stored login. Run hscli login"); }
+                if (!model) {
+                    try {
+                        const { models } = await describe(ctx.env, key);
+                        model = models.find(m => m && !("hs_route" in m) && typeof m.id === "string" && m.id.length)?.id ?? "";
+                    }
+                    catch { return refuse("model discovery failed. Check hscli status"); }
+                    if (!model) return refuse("no explicit deployment available");
+                }
+            }
+        }
+    }
+    // Forge requests its credential once after selection. No pipe, shell
+    // interpolation, inherited bearer environment variable or second key read.
+    const stdin = {
+        read: ctx.stdin.read.bind(ctx.stdin), close: ctx.stdin.close.bind(ctx.stdin),
+        readSecret() { const value = key; key = ""; return value || null; }
+    };
+    return run({ ...ctx, args: launch, env: { ...ctx.env, FORGE_HOST: endpoint, FORGE_MODEL: model },
+        stdin, stdout: ctx.stdout, stderr: ctx.stderr, signal: ctx.signal }, db.default(), terminalScreen, standalone);
+});
