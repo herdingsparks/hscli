@@ -1,2 +1,2 @@
-pin=e8ed0f6229fd0d01c2be13b39f5ccbe44dbe8bf7
-version=0.1.1
+pin=1e623795a00ec7fd5ce6cf13bda40ae2fb8974eb
+version=0.1.2

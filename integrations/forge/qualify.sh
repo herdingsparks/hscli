@@ -7,18 +7,18 @@ case "$(uname -s)-$(uname -m)" in
     Darwin-arm64)
         target=macos-arm64
         compiler=darwin-arm64
-        hull_sha=e955b5a96b79a70a00baba92ec94137f4deab216120a5afd2d55ecc0e85a8d46
-        forge_sha=d4c1162efa15aa241caed434d7b26c0fdcf80dcb65ba621574a031679bfc0eee ;;
+        hull_sha=a328507404bdc978db539fa270a0f09587460daf7869f1339abd8baf060773b2
+        forge_sha=5ae71849857083241740bea3a7bc30e5dc5aada65a0284fd855d14e1620fb751 ;;
     Linux-aarch64)
         target=linux-arm64
         compiler=linux-aarch64
-        hull_sha=5759cf618d2108182d5862772053743a22d67aa07ee23cd51ad9b62fba5ef369
-        forge_sha=251bef9b324930b2bd3f1572f016ae32d5f9b74119e16996e31e947ccce1bb14 ;;
+        hull_sha=f17c17ce0caa322d374a55aac1f54e87a39cdf9573600449c55efd4809dd0510
+        forge_sha=718d531fccd60ea4df1e260d35a1fd79d1ea9ca58350e6536f255df97bd622cc ;;
     Linux-x86_64)
         target=linux-x86_64
         compiler=linux-x86_64
-        hull_sha=af87efaebd4bf283d3d73a42474e6a74eec2dab3876d84ea29c211f8080cfe0e
-        forge_sha=4202f52c224a04e0fbeed3547c146ab5f9ad272b9e83ff2efdc9dfdefe47cb77 ;;
+        hull_sha=49c1c56296e7394df96a4b9ce86d9107941be26ed491061b0dc400d4cc2fa30b
+        forge_sha=7742fcab80eeea111904833c12030d8bd87dfae3c2ca5bcf0ec5d5d013cecd5c ;;
     *) echo "Unsupported native target" >&2; exit 1 ;;
 esac
 test "$target" = "${1:-$target}"
@@ -30,7 +30,7 @@ download() {
     curl -fsSL --retry 5 --retry-all-errors "https://github.com/artalis-io/$1" -o "$tmp/$2"
     echo "$3  $tmp/$2" | shasum -a 256 -c -
 }
-download "hull/releases/download/v0.30.3/hull-$compiler" hull "$hull_sha"
+download "hull/releases/download/v0.30.6/hull-$compiler" hull "$hull_sha"
 chmod +x "$tmp/hull"
 export PATH="$tmp:$PATH"
 hull feature install tui
