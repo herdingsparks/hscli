@@ -3,7 +3,7 @@ set -eu
 cd "$(dirname "$0")/../.."
 repo=${1:?Pass the path to a trusted local hull-forge Git repository}
 . integrations/forge/pin.sh
-hull --version | grep -Fx 'hull 0.30.3'
+hull --version | grep -Fx 'hull 0.30.6'
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
 git -C "$repo" archive "$pin" > "$stage/forge.tar"

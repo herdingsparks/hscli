@@ -30,3 +30,16 @@ This single turn exercises live authentication, inference, tool dispatch and per
 ## Live interactive observations on 2026-12-22
 
 Two synthetic terminal runs against the same explicit deployment displayed the expected return value and the tool counter. The second showed 2,267 input and 272 output tokens. Offline history preserved the answer without pending changes. Reopening and quitting succeeded. Both live screen assertions timed out waiting for Ready in a particular order. A simulated replay observed Ready before the answer. Live return-to-idle timing remains unqualified.
+
+## Forge v0.1.2 pin on 2026-12-25
+
+The companion now embeds Forge v0.1.2 at 1e623795a00ec7fd5ce6cf13bda40ae2fb8974eb, which is Forge v0.1.1 rebuilt with Hull 0.30.6. It builds with Hull 0.30.6. On macOS ARM64, `integrations/forge/qualify.sh` passed:
+
+- Bash and Zsh launch checks
+- synthetic discovery and refusal controls
+- headless resumption
+- the terminal counter and compaction checks
+- the upstream archive checksum
+- the packaged launcher
+
+No live inference was used. `integrations/forge/qualification.sha256` now lists the files at this pin. For the v0.1.1 pin hashes, use hscli commit 7d8b6de.

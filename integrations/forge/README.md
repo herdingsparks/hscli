@@ -1,6 +1,6 @@
 # Hull Forge companion
 
-This optional companion embeds the Forge v0.1.1 entry modules. The regular hscli executable keeps its original filesystem grants. The default hscli installer only installs hscli. The optional companion archive is versioned by the matching **hscli** release. Its `--version` reports the embedded **Forge** version.
+This optional companion embeds the Forge v0.1.2 entry modules. The regular hscli executable keeps its original filesystem grants. The default hscli installer only installs hscli. The optional companion archive is versioned by the matching **hscli** release. Its `--version` reports the embedded **Forge** version.
 
 ## Install from a release
 
@@ -21,7 +21,7 @@ On Linux you can use `sha256sum -c -` in place of `shasum -a 256 -c -`. Reload s
 
 ## Build from source
 
-Build hscli in the worktree root with its pinned toolchain. The companion separately uses Hull 0.30.3 with the TUI feature. Pass a trusted local Forge Git repository containing the pinned release commit. The build reads the Git object and ignores checkout changes.
+Build hscli in the worktree root with its pinned toolchain. The companion separately uses Hull 0.30.6 with the TUI feature. Pass a trusted local Forge Git repository containing the pinned release commit. The build reads the Git object and ignores checkout changes.
 
 ```sh
 make from-source
