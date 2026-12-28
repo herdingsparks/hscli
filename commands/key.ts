@@ -27,14 +27,27 @@ function n(x: number | string | null | undefined): string {
     return String(Math.trunc(Number(x))).replace(/\B(?=(\d{3})+(?!\d))/g, ",");
 }
 
+export async function models(ctx: Ctx, args: string[]): Promise<number> {
+    return report(ctx, args, true);
+}
+
 export async function status(ctx: Ctx, args: string[]): Promise<number> {
+    return report(ctx, args, false);
+}
+
+async function report(ctx: Ctx, args: string[], modelsOnly: boolean): Promise<number> {
     const json = args.includes("--json");
-    if (args.some((a) => a !== "--json")) { ctx.stderr.write("usage: hscli status [--json]\n"); return 2; }
+    if (args.some((a) => a !== "--json")) { ctx.stderr.write(`usage: hscli ${modelsOnly ? "models" : "status"} [--json]\n`); return 2; }
     api.host(ctx.env);
     const key = api.readKey();
     const d = await api.describe(ctx.env, key);
     const w = api.expiryWarning(d.key.expires);
     if (w) ctx.stderr.write(display(w) + "\n");
+    if (modelsOnly) {
+        if (json) ctx.stdout.write(JSON.stringify(d.models) + "\n");
+        else for (const model of d.models) ctx.stdout.write(display(model.id) + "\n");
+        return 0;
+    }
     if (json) { ctx.stdout.write(JSON.stringify(d) + "\n"); return 0; }
     const k = d.key, l = k.limits, u = k.usage;
     const out = [

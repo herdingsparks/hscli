@@ -23,4 +23,7 @@ check "try without HSCLI_API_HOST: non-zero, names the variable" '[ $rc -ne 0 ] 
 err=$(HULL_STATE_DIR="$STATE" "$BIN" try --nope 2>&1 >/dev/null); rc=$?
 check "try with an unknown option: usage, exit 2" '[ $rc -eq 2 ] && case "$err" in *"usage: hscli try"*) true;; *) false;; esac'
 check "shell-init includes isolated Nod launcher" 'case "$out" in *"hs-nod()"*"hscli config nod --print-dir"*) true;; *) false;; esac'
+check "shell-init includes client launchers" 'case "$out" in *"hs-claude()"*"hs-openai()"*"hs-codex()"*) true;; *) false;; esac'
+err=$(env -u HSCLI_API_HOST HULL_STATE_DIR="$STATE" "$BIN" models 2>&1 >/dev/null); rc=$?
+check "models requires an API host" '[ $rc -ne 0 ] && case "$err" in *HSCLI_API_HOST*) true;; *) false;; esac'
 exit $fail

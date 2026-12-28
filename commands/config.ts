@@ -1,3 +1,4 @@
+import { codexAdapter } from "../lib/codex.ts";
 import { display } from "../lib/display.ts";
 // hscli config HARNESS: the harness's files, generated in hscli's state
 // directory (configs/HARNESS/) from what the API says the key may do, and
@@ -16,13 +17,16 @@ import * as paths from "../lib/paths.ts";
 import type { Ctx, Description } from "../lib/types.ts";
 
 // A harness hscli configures.
-export type Harness = "pi" | "opencode" | "aider" | "nod";
+export type Harness = "pi" | "opencode" | "aider" | "nod" | "claude" | "codex" | "openai";
 
 export const FILES: Record<Harness, string[]> = {
     pi: ["pi-herding-sparks.js", "model"],
     opencode: ["opencode.json", "provider.sh"],
     aider: ["aider-models.json", "aider-settings.yml", "model", "provider.sh"],
     nod: ["provider.sh"],
+    claude: ["provider.sh"],
+    codex: ["adapter.mjs", "profile.json"],
+    openai: ["provider.sh"],
 };
 
 // Where a harness's file lives in the state directory: configs/HARNESS/.
@@ -55,8 +59,36 @@ function shellCredential(keyFile: string, fingerprint: string, variable: string)
     ].join("\n");
 }
 
-export function generate(harness: string, d: Description, base: string, keyFile: string, fingerprint: string): Record<string, string> {
+export function generate(harness: string, d: Description, base: string, keyFile: string, fingerprint: string, selected?: string): Record<string, string> {
     const ms = capabilities(d);
+    if (harness === "claude" || harness === "codex" || harness === "openai") {
+        const matches = selected ? ms.filter(m => m.id === selected) : ms;
+        if (matches.length !== 1)
+            throw new api.HscliError("select one available model with HSCLI_MODEL (see hscli models)", 2);
+        const m = matches[0];
+        if (m.id.startsWith("-")) throw new api.HscliError("invalid model id for launcher");
+        if (harness === "codex") {
+            return { "adapter.mjs": codexAdapter, "profile.json": JSON.stringify({
+                base, keyFile, fingerprint, model: m.id, context: m.input, output: m.output,
+            }) + "\n" };
+        }
+        if (harness === "claude") {
+            return { "provider.sh": [
+                "unset ANTHROPIC_AUTH_TOKEN CLAUDE_CODE_OAUTH_TOKEN CLAUDE_CODE_USE_BEDROCK CLAUDE_CODE_USE_VERTEX CLAUDE_CODE_USE_FOUNDRY",
+                `export ANTHROPIC_BASE_URL=${paths.shq(base.replace(/\/v1$/, ""))}`,
+                `export ANTHROPIC_MODEL=${paths.shq(m.id)}`,
+                `export CLAUDE_CODE_MAX_OUTPUT_TOKENS=${m.output}`,
+                "export CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC=1 CLAUDE_CODE_DISABLE_AUTO_MEMORY=1",
+                shellCredential(keyFile, fingerprint, "ANTHROPIC_API_KEY"), "",
+            ].join("\n") };
+        }
+        return { "provider.sh": [
+            `export OPENAI_BASE_URL=${paths.shq(base)} OPENAI_API_BASE=${paths.shq(base)}`,
+            `export OPENAI_MODEL=${paths.shq(m.id)} OPENAI_MAX_TOKENS=${m.output}`,
+            `export OPENAI_REQUIRE_STREAM=${d.key.limits.require_stream ? 1 : 0}`,
+            shellCredential(keyFile, fingerprint, "OPENAI_API_KEY"), "",
+        ].join("\n") };
+    }
     if (harness === "nod") {
         return { "provider.sh": [
             "export LLM_PROVIDER=compatible",
@@ -115,7 +147,7 @@ export default function (pi) {
             shellCredential(keyFile, fingerprint, "OPENAI_API_KEY"), "",
         ].join("\n"), "aider-models.json": JSON.stringify(meta, null, 2) + "\n", "aider-settings.yml": `# ${header("aider")}\n${settings}` };
     }
-    throw new api.HscliError(`no harness '${harness}': give pi, opencode, aider or nod`, 2);
+    throw new api.HscliError(`no harness '${harness}': give pi, opencode, aider, nod, claude, codex or openai`, 2);
 }
 
 function isHarness(h: string | undefined): h is Harness {
@@ -130,7 +162,7 @@ export async function config(ctx: Ctx, args: string[]): Promise<number> {
     }
     const printDir = rest.includes("--print-dir");
     if (!isHarness(harness) || rest.length > 1 || rest.some(a => a !== "--print-dir")) {
-        ctx.stderr.write("usage: hscli config pi|opencode|aider|nod [--print-dir]\n");
+        ctx.stderr.write("usage: hscli config pi|opencode|aider|nod|claude|codex|openai [--print-dir]\n");
         return 2;
     }
     api.host(ctx.env);
@@ -138,7 +170,7 @@ export async function config(ctx: Ctx, args: string[]): Promise<number> {
     const d = await api.describe(ctx.env, key);
     const w = api.expiryWarning(d.key.expires);
     if (w) ctx.stderr.write(display(w) + "\n");
-    const files = generate(harness, d, api.baseUrl(ctx.env), paths.real("api-key"), encoding.hex.encode(crypto.sha256(key)));
+    const files = generate(harness, d, api.baseUrl(ctx.env), paths.real("api-key"), encoding.hex.encode(crypto.sha256(key)), ctx.env.HSCLI_MODEL);
     const digest = encoding.hex.encode(crypto.sha256(JSON.stringify(files)));
     const directory = statePath(harness, digest);
     for (const [name, text] of Object.entries(files)) fs.write(`@state/${directory}/${name}`, text);
@@ -156,8 +188,31 @@ export function shellInit(ctx: Ctx, args: string[]): number {
     ctx.stdout.write(`# Resolve the current profile and snapshot on every invocation.
 hs-forge() ( command hscli-forge "$@" )
 hscli() {
-    if [ "\${1-}" = forge ]; then shift; hs-forge "$@"; else command hscli "$@"; fi
+    case "\${1-}" in
+        forge) shift; hs-forge "$@" ;;
+        claude) shift; hs-claude "$@" ;;
+        codex) shift; hs-codex "$@" ;;
+        openai) shift; hs-openai "$@" ;;
+        *) command hscli "$@" ;;
+    esac
 }
+hs-claude() (
+    set +x
+    dir=$(hscli config claude --print-dir) || exit 1
+    . "$dir/provider.sh" || exit 1
+    claude --model "$ANTHROPIC_MODEL" --strict-mcp-config --tools Read,Edit --permission-mode default "$@"
+)
+hs-openai() (
+    set +x
+    if [ "$#" -eq 0 ]; then echo "usage: hs-openai COMMAND [ARGS...]" >&2; exit 2; fi
+    dir=$(hscli config openai --print-dir) || exit 1
+    . "$dir/provider.sh" || exit 1
+    command "$@"
+)
+hs-codex() (
+    dir=$(hscli config codex --print-dir) || exit 1
+    node "$dir/adapter.mjs" "$@"
+)
 hs-pi() (
     dir=$(hscli config pi --print-dir) || exit 1
     model=$(cat "$dir/model") || exit 1

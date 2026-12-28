@@ -28,7 +28,7 @@ test("pi: conservative context and credential output budget", () => {
 
 test("additive model discovery fields preserve existing hscli harness configuration", () => {
     const models = LEGAL.models.map(m => ({ ...m, max_prompt_tokens: 131072, max_tokens: 16384 }));
-    for (const harness of ["pi", "opencode", "aider", "nod"]) {
+    for (const harness of ["pi", "opencode", "aider", "nod", "claude", "codex", "openai"]) {
         test.eq(JSON.stringify(generate(harness, { ...LEGAL, models }, BASE, KEYFILE, FINGERPRINT)),
                 JSON.stringify(generate(harness, LEGAL, BASE, KEYFILE, FINGERPRINT)));
     }
@@ -59,7 +59,7 @@ test("aider: metadata and max_tokens, which the API requires", () => {
 });
 
 test("no generated file holds a key", () => {
-    for (const h of ["pi", "opencode", "aider", "nod"]) {
+    for (const h of ["pi", "opencode", "aider", "nod", "claude", "codex", "openai"]) {
         for (const text of Object.values(generate(h, STD, BASE, KEYFILE, FINGERPRINT))) test.ok(!/hsk_/.test(text));
     }
 });
@@ -135,4 +135,24 @@ test("error response capture limits retained text and releases the stream", asyn
     test.eq(r.body.length, 8192);
     test.eq(reads, 1);
     test.eq(closed, true);
+});
+
+test("client launchers select only an unambiguous discovered model and respect limits", () => {
+    const d = doc({max_tokens: 500, max_prompt_tokens: 2400, require_stream: true});
+    d.models.push({id: "other", max_model_len: 4096, max_completion_tokens: 333});
+    for (const name of ["claude", "openai", "codex"]) {
+        test.err(() => generate(name, d, BASE, KEYFILE, FINGERPRINT), "select one");
+        test.err(() => generate(name, d, BASE, KEYFILE, FINGERPRINT, "gone"), "select one");
+    }
+    const files = (h: string) => generate(h, d, BASE, KEYFILE, FINGERPRINT, "other");
+    const claude = files("claude")["provider.sh"];
+    test.ok(claude.includes("ANTHROPIC_BASE_URL='https://api.example.test'"));
+    test.ok(claude.includes("ANTHROPIC_MODEL='other'") && claude.includes("MAX_OUTPUT_TOKENS=333"));
+    const openai = files("openai")["provider.sh"];
+    test.ok(openai.includes("OPENAI_BASE_URL='" + BASE + "'") && openai.includes("OPENAI_REQUIRE_STREAM=1"));
+    test.ok(openai.includes("OPENAI_MODEL='other'") && openai.includes("OPENAI_MAX_TOKENS=333"));
+    const profile = JSON.parse(files("codex")["profile.json"]);
+    test.eq(profile.context, 2400);
+    test.eq(profile.model, "other");
+    test.eq(profile.output, 333);
 });

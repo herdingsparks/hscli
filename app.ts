@@ -23,7 +23,7 @@ const GENERATED = (Object.keys(config.FILES) as config.Harness[])
 
 app.manifest({
     modules: ["hull/http-client@1", "hull/sse-client@1", "hull/fs@1", "hull/encoding@1", "hull/crypto@1"],
-    env: ["HSCLI_API_HOST", "HULL_STATE_DIR", "XDG_STATE_HOME", "HOME"],
+    env: ["HSCLI_API_HOST", "HSCLI_MODEL", "HULL_STATE_DIR", "XDG_STATE_HOME", "HOME"],
     hosts: ["$HSCLI_API_HOST"],
     state: { name: "hscli" },
     fs: {
@@ -36,10 +36,11 @@ const VERSION = "0.1.11";
 
 const COMMANDS: Record<string, { fn: CommandFn; help: string }> = {
     login: { fn: key.login, help: "Store your API key, read from stdin, once the API accepts it" },
+    models: { fn: key.models, help: "List available model IDs or use --json for discovery metadata" },
     status: { fn: key.status, help: "Your key's tier, limits, expiry and today's use" },
     try: { fn: tryIt, help: "Ask the model one question, to see that everything works: hscli try [PROMPT]" },
-    config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider, nod) and print it" },
-    "shell-init": { fn: config.shellInit, help: "Enable hscli forge and shell functions hs-forge, hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
+    config: { fn: config.config, help: "Generate a harness's configuration (pi, opencode, aider, nod, claude, codex, openai) and print it" },
+    "shell-init": { fn: config.shellInit, help: "Enable hscli forge and shell functions hs-claude, hs-codex, hs-openai, hs-forge, hs-pi, hs-opencode, hs-aider, hs-nod: eval \"$(hscli shell-init)\"" },
 };
 
 function usage(out: Hull.MainOutput): void {
