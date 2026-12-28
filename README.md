@@ -8,6 +8,8 @@ nothing but the API: `https://$HSCLI_API_HOST/v1`.
 built in: hscli's only host grant is `"$HSCLI_API_HOST"`, so Hull refuses
 every other host, and refuses all of them when it's unset.
 
+See [Claude Code, Codex and OpenAI-compatible clients](#claude-code-codex-and-openai-compatible-clients) for project launchers.
+
 **Optional Hull Forge integration.** Install the separate `hscli-forge` archive when available or build it from source. See the [companion installation and shell setup](integrations/forge/README.md) to use `hscli forge` with the current login.
 
 **Using Nod?** Follow the [Nod quick start](#install-and-configure-stock-nod). Once configured, run `hs-nod` to start the stock Nod server with your hscli login.
@@ -124,7 +126,7 @@ after the `export`:
 eval "$(hscli shell-init)"
 ```
 
-It defines `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For Nod, follow [Install and configure stock Nod](#install-and-configure-stock-nod).
+It defines `hs-claude`, `hs-codex`, `hs-openai`, `hs-forge`, `hs-pi`, `hs-opencode`, `hs-aider` and `hs-nod`. For Nod, follow [Install and configure stock Nod](#install-and-configure-stock-nod).
 
 **6. Work.** Install the harness you want once:
 [Pi](https://github.com/badlogic/pi-mono) with
@@ -140,6 +142,90 @@ hs-pi                            # or hs-opencode, hs-aider
 Each command writes that harness's settings from what your key may do, and
 starts it with them. Your own configuration of the harness is left as it
 is. Any arguments go to the harness, so `hs-pi --help` shows Pi's.
+
+## Claude Code, Codex and OpenAI-compatible clients
+
+Use a build containing these launchers. The published 0.1.11 binary
+predates them. Set the API host you received, run `hscli login` once,
+then load the launchers in Bash or Zsh. An existing login works as-is.
+
+```sh
+hscli models
+eval "$(hscli shell-init)"
+```
+
+With a single available model the launchers select it automatically.
+If the list contains several, set `HSCLI_MODEL` to an exact ID from
+`hscli models`. Use `hscli models --json` for the metadata or
+`hscli status` for key limits and expiry. Each invocation checks the
+current host, key and catalog again. A missing, ambiguous or stale
+selection stops the launch. Discovery lists models visible to your key.
+It does not certify every protocol for each model.
+
+**Claude Code** connects to the fleet Messages endpoint. Use a fleet
+login entitled to the qualified Mistral model. Start in an approved
+project, review each proposed edit and leave approval prompts enabled.
+
+```sh
+hscli claude
+hscli claude --bare --print -- 'Reply only OK.'
+```
+
+The launcher sets the Anthropic origin without `/v1`, model, API key and
+output limit for the child process. It defaults to Read and Edit with
+manual approval, disables nonessential traffic and automatic memory,
+and starts with strict MCP configuration. The CLI may warn that it
+does not recognize the model. In bare mode prefer absolute file paths.
+
+**Codex** requires Node.js 22 or later and the Codex CLI on PATH. The
+launcher opens a disposable Codex home. Use a trusted project. Start
+read-only for the first check.
+
+```sh
+hscli codex exec --ephemeral --sandbox read-only --no-subagents 'Summarize README.md.'
+```
+
+Codex uses Responses. A local Node adapter translates streamed text
+and ordinary function calls to fleet Chat Completions. It binds a random
+IPv4 loopback port and gives Codex a per-launch token. Only the adapter
+reads the stored fleet key for requests. It forwards to the discovered
+profile origin and refuses redirects. It checks the final usage,
+termination and call arguments before releasing tools. The adapter exits
+with the child and removes the temporary profile on normal exit.
+
+This is a limited compatibility path. Codex may warn about fallback model
+metadata. Use fresh text sessions. Images, server-side conversation state,
+structured output, tool namespaces, custom tools, built-in web search and
+session resumption across launches are outside the supported subset.
+The launcher preserves local tool permissions. It does not isolate a
+trusted local program from files the current user can read.
+
+**OpenAI-compatible clients** run in a subshell with `OPENAI_BASE_URL`
+(including `/v1`), `OPENAI_API_BASE`, `OPENAI_API_KEY`, `OPENAI_MODEL`,
+`OPENAI_MAX_TOKENS` and `OPENAI_REQUIRE_STREAM`. Only run trusted commands.
+SDKs may require your program to explicitly supply the model and budget.
+For example, with the Python openai package installed, run
+
+```sh
+hscli openai python3 - <<'PY'
+import os
+from openai import OpenAI
+for chunk in OpenAI().chat.completions.create(
+    model=os.environ["OPENAI_MODEL"],
+    max_tokens=int(os.environ["OPENAI_MAX_TOKENS"]),
+    messages=[{"role": "user", "content": "Reply only OK."}],
+    stream=True,
+):
+    if chunk.choices:
+        print(chunk.choices[0].delta.content or "", end="", flush=True)
+print()
+PY
+```
+
+The shell functions also accept `hs-claude`, `hs-codex` and `hs-openai`.
+They use separate snapshots under the active state directory. No launcher
+edits your shell startup files or existing client profiles. Keep tracing
+off when working with credentials.
 
 ## What to expect
 
@@ -235,9 +321,9 @@ Good to know:
 - `stream_options: {"include_usage": true}` adds a last chunk with the
   token counts.
 - Endpoints: `POST /v1/chat/completions`, `GET /v1/models` and
-  `GET /v1/hs/key`. There are no embeddings or Responses API, and no
-  Anthropic API, so tools that need one (Claude Code, for example) cannot
-  use it.
+  `GET /v1/hs/key`. Qualified fleet configurations also serve a subset
+  of Anthropic Messages at `POST /v1/messages`. The fleet has no native
+  Responses or embeddings endpoint.
 
 ## When something goes wrong
 
@@ -336,8 +422,9 @@ hscli builds there.
 | `hscli login [--stdin]` | reads the key from stdin, checks it with the API (`/v1/hs/key`), stores it in the state directory, mode 600 |
 | `hscli status [--json]` | the key's tier, expiry, limits, and today's use per node and in total |
 | `hscli try [--thinking] [--max-tokens N] [PROMPT]` | asks the model one question and prints the answer as it arrives, then the node, token counts and time |
-| `hscli config pi\|opencode\|aider\|nod` | generates that harness's files in the state directory (`configs/<harness>/`) from what the API says the key may do, and prints them |
-| `hscli shell-init` | prints the shell functions `hs-pi`, `hs-opencode`, `hs-aider`, `hs-nod` |
+| `hscli models [--json]` | lists authenticated model IDs or discovery records |
+| `hscli config claude\|codex\|openai\|pi\|opencode\|aider\|nod` | generates that harness's files in the state directory (`configs/<harness>/`) from what the API says the key may do, and prints them |
+| `hscli shell-init` | prints the shell functions `hs-claude`, `hs-codex`, `hs-openai`, `hs-forge`, `hs-pi`, `hs-opencode`, `hs-aider`, `hs-nod` |
 
 Each function regenerates its harness's files and starts it pointed at
 them: Pi with `-e <snapshot>/pi-herding-sparks.js` (a Pi extension that

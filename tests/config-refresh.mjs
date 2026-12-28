@@ -19,6 +19,7 @@ const limits = {max_tokens: 1000, max_prompt_tokens: 2000};
 let sameModel = false, requests = 0;
 let invalidReport = false, invalidModels = false, revision = 0;
 const reservations = [];
+const codexRequests = [];
 const server = createServer(async (req, res) => {
     requests++;
     const profile = profiles.indexOf(req.headers.authorization?.slice(7));
@@ -30,7 +31,27 @@ const server = createServer(async (req, res) => {
     else {
         const chunks = [];
         for await (const c of req) chunks.push(c);
-        reservations.push(JSON.parse(Buffer.concat(chunks)).max_tokens);
+        const chat = JSON.parse(Buffer.concat(chunks));
+        if (chat.tools?.[0]?.function.name === "lookup") {
+            codexRequests.push(chat);
+            res.writeHead(200, {'Content-Type':'text/event-stream'});
+            const chunk = (delta, finish_reason=null) => {
+                const data = JSON.stringify({choices:[{delta,finish_reason}]});
+                res.write('data: ' + data.slice(0,12));
+                res.write(data.slice(12) + '\n\n');
+            };
+            if (codexRequests.length === 1) {
+                chunk({tool_calls:[{index:0,id:"c",function:{name:"lookup",arguments:'{"x":'}}]});
+                chunk({tool_calls:[{index:0,function:{arguments:'1}'}}]}, 'tool_calls');
+            } else {
+                chunk({content:'O'});
+                chunk({content:'K'}, 'stop');
+            }
+            res.write('data: {"choices":[],"usage":{"prompt_tokens":10,"completion_tokens":2}}\n\n');
+            res.end(codexRequests.length === 3 ? '' : 'data: [DONE]\n\n');
+            return;
+        }
+        reservations.push(chat.max_tokens);
         res.writeHead(200, {'Content-Type':'text/event-stream'});
         res.end('data: {"choices":[{"delta":{"content":"ok"},"finish_reason":"stop"}]}\n\ndata: [DONE]\n\n');
     }
@@ -49,13 +70,16 @@ try {
     assert.notEqual(fixture, original);
     await writeFile(api,fixture);
     const states = [join(root,'profile A'), join(root,"profile B's")];
-    const env = {...process.env, HSCLI_API_HOST:'profile-a.example.test', HULL_STATE_DIR:states[0]};
+    const env = {...process.env, HSCLI_MODEL:'', HSCLI_API_HOST:'profile-a.example.test', HULL_STATE_DIR:states[0]};
     for (const [i, state] of states.entries()) {
         await mkdir(state);
         await writeFile(join(state,'api-key'), profiles[i], {mode:0o600});
     }
     const cli = async (...args) => (await exec(hull,[join(root,'app.ts'),'--',...args],{env})).stdout;
     const launchers = await cli('shell-init');
+    env.HSCLI_MODEL = "stale";
+    await assert.rejects(() => cli('config','codex','--print-dir'), /select one available/);
+    delete env.HSCLI_MODEL;
     const cliArgs = ['config','aider','--print-dir'];
     const first = (await cli(...cliArgs)).trim();
     revision++;
@@ -80,7 +104,18 @@ node() { test "$OPENAI_COMPATIBLE_BASE_URL" = "https://$HSCLI_API_HOST/v1" && te
 aider() { test "$OPENAI_API_BASE" = "https://$HSCLI_API_HOST/v1" && test "$OPENAI_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")" && test "$2" = openai/model-1-0; }
 hs-pi && hs-opencode && hs-nod && hs-aider`;
     await exec('bash',['-c',shell],{env:{...env,HULL_BIN:hull,FIXTURE:root,HSCLI_NOD_DIR:root}});
-    const harnesses = ['pi', 'opencode', 'aider', 'nod'];
+    assert.equal(await cli('models'), 'model-1-0\n');
+    assert.equal(JSON.parse(await cli('models','--json'))[0].max_completion_tokens,123);
+    const clientShell = shell + `
+claude() { test "$ANTHROPIC_MODEL" = model-1-0 && test "$ANTHROPIC_BASE_URL" = "https://$HSCLI_API_HOST" &&
+    test "$ANTHROPIC_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")" && test -z "\${ANTHROPIC_AUTH_TOKEN-}"; }
+export ANTHROPIC_AUTH_TOKEN="foreign"
+hs-claude
+hs-openai sh -c 'test "$OPENAI_MODEL" = model-1-0 && test "$OPENAI_BASE_URL" = "https://$HSCLI_API_HOST/v1" && test "$OPENAI_API_KEY" = "$(cat "$HULL_STATE_DIR/api-key")"'
+test -z "\${ANTHROPIC_API_KEY-}\${OPENAI_API_KEY-}"`;
+    await exec('bash',['-c',clientShell],{env:{...env,HULL_BIN:hull,FIXTURE:root,HSCLI_NOD_DIR:root,
+        ANTHROPIC_API_KEY:'',OPENAI_API_KEY:''}});
+    const harnesses = ['pi', 'opencode', 'aider', 'nod','claude','openai','codex'];
     const before = requests;
     for (const harness of harnesses) {
         // Old shell functions execute the fixed-path launcher only on success.
@@ -110,6 +145,23 @@ hs-pi && hs-opencode && hs-nod && hs-aider`;
                 return;
             }
             let variable = h === 'nod' ? 'OPENAI_COMPATIBLE_API_KEY' : 'OPENAI_API_KEY';
+            if (h === 'claude') variable = 'ANTHROPIC_API_KEY';
+            if (h === 'codex') {
+                const file = join(dir,'profile.json');
+                const profile = JSON.parse(await readFile(file,'utf8'));
+                profile.base = 'http://127.0.0.1:' + server.address().port + '/v1';
+                await writeFile(file,JSON.stringify(profile));
+                await cp(new URL('./codex-fixture.mjs',import.meta.url),join(root,'fake.mjs'));
+                await writeFile(join(root,'codex'), '#!/bin/sh\nexec node "$FIXTURE/fake.mjs" "$@"\n', {mode:0o700});
+                const {stdout} = await exec(process.execPath,[join(dir,'adapter.mjs'),'one argument'],
+                    {env:{...env, PATH:root+':'+env.PATH,FIXTURE:root,OPENAI_API_KEY:'foreign'}});
+                await assert.rejects(readFile(join(stdout.trim(),'config.toml')), {code:'ENOENT'});
+                assert.equal(codexRequests.length,3);
+                assert.equal(codexRequests[0].messages[0].role,'system');
+                assert.equal(codexRequests[0].max_tokens,123);
+                assert.equal(codexRequests[1].messages.at(-1).tool_call_id,'c');
+                return;
+            }
             if (h === 'opencode') {
                 const doc = JSON.parse(await readFile(join(dir,'opencode.json')));
                 variable = /^\{env:(\w+)\}$/.exec(doc.provider['herding-sparks'].options.apiKey)[1];
@@ -131,7 +183,7 @@ hs-pi && hs-opencode && hs-nod && hs-aider`;
     await assert.rejects(() => cli('status'), /no key stored/);
     await mkdir(join(states[1],'api-key'));
     await assert.rejects(() => cli('status'), /cannot read stored API key/);
-    console.log('  PASS  authenticated profile switch, atomic snapshots, budgets, discovery and key errors');
+    console.log('  PASS  authenticated profile switch, atomic snapshots, budgets, discovery, client launchers, Codex tool streaming and key errors');
 } finally {
     await new Promise(resolve => server.close(resolve));
     await rm(root,{recursive:true,force:true});
