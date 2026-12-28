@@ -145,7 +145,7 @@ is. Any arguments go to the harness, so `hs-pi --help` shows Pi's.
 
 ## Claude Code, Codex and OpenAI-compatible clients
 
-Use a build containing these launchers. The published 0.1.11 binary
+Use hscli 0.1.12 or later. The 0.1.11 binary
 predates them. Set the API host you received, run `hscli login` once,
 then load the launchers in Bash or Zsh. An existing login works as-is.
 
